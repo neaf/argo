@@ -167,6 +167,27 @@ final class StubFetcher: ItemFetching, @unchecked Sendable {
         #expect(opened.value == 1)
         source.stop()
     }
+
+    @Test func signsInAutomaticallyOncePerSignedOutEpisode() async throws {
+        let logins = Counter()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("argo-test-\(UUID().uuidString)/state.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let source = LiveSource(fetcher: StubFetcher(), store: Store(url: url), signedIn: false,
+                                whoami: { ("U1", "Ada Quill") },
+                                login: { logins.bump(); throw GatewayError.signedOut },
+                                openURL: { _ in }, autoSignIn: true)
+        source.start()
+        for _ in 0..<100 where logins.value == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(logins.value == 1)
+
+        // The automatic attempt failed; starting again doesn't reopen it, only a click does.
+        source.start()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(logins.value == 1 && source.canSignIn)
+        await source.signIn()
+        #expect(logins.value == 2)
+        source.stop()
+    }
 }
 
 final class Counter: @unchecked Sendable {

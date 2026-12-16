@@ -2,8 +2,9 @@ import Foundation
 
 /// The real `ItemSource`: polls Slack through the gateway and persists state.
 ///
-/// Never opens a browser on its own: the gateway sign-in and Slack's approval page open only from
-/// `signIn()` (the user clicked Sign in), or right after such a sign-in.
+/// Opens the gateway sign-in by itself when signed out (at launch, or when the login stops
+/// working), at most once per signed-out episode; after that only the user's Sign in click opens
+/// it. Slack's approval page opens from `signIn()` or right after a sign-in.
 @MainActor public final class LiveSource: ItemSource {
     public private(set) var rows: [DisplayRow] = []
     public private(set) var status: SourceStatus = .signedOut
@@ -36,6 +37,10 @@ import Foundation
     private var pendingApproval: URL?
     /// The user just signed in, so the first approval link may open without another click.
     private var mayOpenApproval = false
+    /// Open the sign-in without a click when signed out (the app: yes; tests opt in).
+    private let autoSignIn: Bool
+    /// The automatic sign-in already ran in this signed-out episode; reset by a successful sign-in.
+    private var autoSignInUsed = false
 
     public convenience init(gateway: Gateway = Gateway(), store: Store = Store()) {
         let slack = gateway.slack
@@ -45,7 +50,8 @@ import Foundation
         self.init(gateway: gateway, fetcher: slack, store: store, signedIn: gateway.hasCredentials,
                   whoami: { try await slack.whoami() },
                   login: { try await auth.login(openBrowser: Gateway.openInBrowser) },
-                  avatars: avatars, readTeamId: { host in SlackLinks.readTeamId(permalinkHost: host) })
+                  avatars: avatars, readTeamId: { host in SlackLinks.readTeamId(permalinkHost: host) },
+                  autoSignIn: true)
     }
 
     /// Test seam: any fetcher, identity, login, URL opener and avatar cache.
@@ -54,8 +60,10 @@ import Foundation
                 login: @escaping @Sendable () async throws -> Void,
                 openURL: @escaping @Sendable (URL) -> Void = Gateway.openInBrowser,
                 avatars: AvatarCache? = nil,
-                readTeamId: @escaping @Sendable (_ permalinkHost: String?) -> String? = { _ in nil }) {
+                readTeamId: @escaping @Sendable (_ permalinkHost: String?) -> String? = { _ in nil },
+                autoSignIn: Bool = false) {
         self.readTeamId = readTeamId
+        self.autoSignIn = autoSignIn
         self.status = signedIn ? .ok(lastCheck: .distantPast) : .signedOut
         self.gateway = gateway
         self.poller = Poller(fetcher: fetcher)
@@ -108,10 +116,19 @@ import Foundation
         }
     }
 
-    /// Starts polling if a login exists (call once at launch). Signed out, it waits for `signIn()`.
+    /// Starts polling if a login exists (call once at launch). Signed out, it opens the sign-in
+    /// once by itself, then waits for `signIn()`.
     public func start() {
-        guard loop == nil, status != .signedOut else { return }
+        guard status != .signedOut else { return signInAutomatically() }
+        guard loop == nil else { return }
         loop = Task { [weak self] in await self?.run() }
+    }
+
+    /// The once-per-episode automatic sign-in; never while a sign-in is already waiting.
+    private func signInAutomatically() {
+        guard autoSignIn, !autoSignInUsed, signingIn == nil else { return }
+        autoSignInUsed = true
+        Task { [weak self] in await self?.signIn() }
     }
 
     public func stop() {
@@ -158,6 +175,7 @@ import Foundation
         }
         guard signingIn == task else { return }
         signingIn = nil
+        autoSignInUsed = false
         await gateway?.mcp.reset()
         stop()
         mayOpenApproval = true
@@ -193,6 +211,7 @@ import Foundation
             } catch GatewayError.signedOut {
                 update(.signedOut)
                 loop = nil
+                signInAutomatically()
                 return
             } catch is CancellationError {
                 return
