@@ -181,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func fit(_ size: CGSize) {
         let s = NSSize(width: ceil(size.width), height: ceil(size.height))
-        let leading = !model.showsQuietMark
+        let leading = false  // every state hugs the top-right anchor: the bar folds to the right
         guard s.width > 0, s.height > 0, s != panel.frame.size || leading != panel.pinsLeading else { return }
         panel.pinsLeading = leading
         panel.setFrame(NSRect(origin: panel.frame.origin, size: s), display: true)
