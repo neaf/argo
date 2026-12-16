@@ -1,0 +1,88 @@
+import Foundation
+import Security
+
+/// What Argo keeps after login. Stored as one JSON blob.
+public struct Credentials: Codable, Sendable, Equatable {
+    public var clientId: String
+    public var redirectURI: String
+    public var tokenEndpoint: URL
+    public var accessToken: String
+    public var refreshToken: String?
+    public var expiresAt: Date?
+
+    public init(clientId: String, redirectURI: String, tokenEndpoint: URL, accessToken: String,
+                refreshToken: String?, expiresAt: Date?) {
+        self.clientId = clientId
+        self.redirectURI = redirectURI
+        self.tokenEndpoint = tokenEndpoint
+        self.accessToken = accessToken
+        self.refreshToken = refreshToken
+        self.expiresAt = expiresAt
+    }
+}
+
+public protocol CredentialStore: Sendable {
+    func load() throws -> Credentials?
+    func save(_ credentials: Credentials) throws
+    func delete() throws
+}
+
+/// Generic-password Keychain item, service `dev.argo.gateway`.
+public struct KeychainCredentialStore: CredentialStore {
+    public let service: String
+    public let account: String
+
+    public init(service: String = "dev.argo.gateway", account: String = "default") {
+        self.service = service
+        self.account = account
+    }
+
+    private var baseQuery: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
+    }
+
+    public func load() throws -> Credentials? {
+        var query = baseQuery
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &out)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = out as? Data else {
+            throw GatewayError.oauth("keychain read failed (\(status))")
+        }
+        return try JSONDecoder().decode(Credentials.self, from: data)
+    }
+
+    public func save(_ credentials: Credentials) throws {
+        let data = try JSONEncoder().encode(credentials)
+        let update: [String: Any] = [kSecValueData as String: data]
+        var status = SecItemUpdate(baseQuery as CFDictionary, update as CFDictionary)
+        if status == errSecItemNotFound {
+            var add = baseQuery
+            add[kSecValueData as String] = data
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            status = SecItemAdd(add as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw GatewayError.oauth("keychain write failed (\(status))") }
+    }
+
+    public func delete() throws {
+        let status = SecItemDelete(baseQuery as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw GatewayError.oauth("keychain delete failed (\(status))")
+        }
+    }
+}
+
+/// For tests and `--fake` runs.
+public final class MemoryCredentialStore: CredentialStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Credentials?
+    public init(_ value: Credentials? = nil) { self.value = value }
+    public func load() throws -> Credentials? { lock.withLock { value } }
+    public func save(_ credentials: Credentials) throws { lock.withLock { value = credentials } }
+    public func delete() throws { lock.withLock { value = nil } }
+}
