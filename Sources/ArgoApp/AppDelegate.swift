@@ -207,7 +207,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func statusClicked(_ sender: NSStatusBarButton) {
         let event = NSApp.currentEvent
         let mods = event?.modifierFlags.intersection(.deviceIndependentFlagsMask) ?? []
-        if event?.type == .rightMouseUp || mods.contains(.command) || mods.contains(.control) {
+        // macOS keeps Cmd+click on menu-bar items for moving them, so Option+click opens the menu.
+        if event?.type == .rightMouseUp || !mods.isDisjoint(with: [.option, .control, .command]) {
             statusItem.menu = menu
             sender.performClick(nil)  // opens the menu under the item; returns when it closes
             statusItem.menu = nil
