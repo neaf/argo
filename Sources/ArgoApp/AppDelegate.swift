@@ -73,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             source = fake
         } else {
             let live = LiveSource()
-            live.start()  // polls only with a stored login; signed out it waits for a click on Sign in
+            live.start()  // polls only with a stored login; signed out it opens the sign-in once by itself
             source = live
         }
         model = AppModel(source: source)
