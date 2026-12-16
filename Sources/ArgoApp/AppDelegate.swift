@@ -6,8 +6,11 @@ import SwiftUI
 
 /// Floating, non-activating panel that hugs its SwiftUI content, docked at a top-right anchor.
 final class ArgoPanel: NSPanel {
-    /// Top-right corner the panel stays pinned to, in screen coordinates.
+    /// Top-right corner of the open window, in screen coordinates (also what is saved).
     var anchor: NSPoint? { didSet { setFrame(frame, display: true) } }
+    /// Pin the open window's top-left corner (`Theme.width` left of the anchor) instead of the
+    /// top-right one, so the header's mark stays put when it folds into the narrow bar.
+    var pinsLeading = true
     var onUndo: (() -> Void)?
 
     init() {
@@ -41,7 +44,8 @@ final class ArgoPanel: NSPanel {
 
     private func anchored(_ r: NSRect) -> NSRect {
         guard let anchor else { return r }
-        return NSRect(x: anchor.x - r.width, y: anchor.y - r.height, width: r.width, height: r.height)
+        let x = pinsLeading ? anchor.x - Theme.width : anchor.x - r.width
+        return NSRect(x: x, y: anchor.y - r.height, width: r.width, height: r.height)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -171,7 +175,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func fit(_ size: CGSize) {
         let s = NSSize(width: ceil(size.width), height: ceil(size.height))
-        guard s.width > 0, s.height > 0, s != panel.frame.size else { return }
+        let leading = !model.showsQuietMark
+        guard s.width > 0, s.height > 0, s != panel.frame.size || leading != panel.pinsLeading else { return }
+        panel.pinsLeading = leading
         panel.setFrame(NSRect(origin: panel.frame.origin, size: s), display: true)
         panel.invalidateShadow()
     }

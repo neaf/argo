@@ -95,6 +95,8 @@ final class AppModel {
     /// Nothing waits: only the faint mark at the screen edge.
     var quiet: Bool { rows.isEmpty && !undoPending && !openedEmpty && statusOK }
     var showsPill: Bool { collapsed || quiet }
+    /// The pill is the faint quiet mark (pinned at its right edge), not the collapsed header.
+    var showsQuietMark: Bool { showsPill && rows.isEmpty && statusOK }
     /// A sample portrait instead of a photo file (fake mode only).
     func samplePortrait(_ userId: String) -> Bool {
         (source as? SamplePortraits)?.hasSamplePortrait(userId) ?? false

@@ -3,7 +3,8 @@ import ArgoCore
 import SwiftUI
 
 /// Root of the floating panel: the window, or the count pill when collapsed / quiet.
-/// Reports its size so the panel can hug it, docked at its top-right corner.
+/// Reports its size so the panel can hug it, docked at its top-left corner (the header's mark),
+/// or at its top-right corner for the quiet mark.
 struct ArgoRoot: View {
     let model: AppModel
     var onSize: (CGSize) -> Void = { _ in }
@@ -18,7 +19,8 @@ struct ArgoRoot: View {
         }
         .fixedSize()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { onSize($0) }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        .frame(maxWidth: .infinity, maxHeight: .infinity,
+               alignment: model.showsQuietMark ? .topTrailing : .topLeading)
     }
 }
 
@@ -57,9 +59,11 @@ struct Rule: View {
 }
 
 /// The header strip, shared by the open window and the collapsed bar so collapsing reads as the
-/// window folding up into its header: same width, height, mark, name and padding.
+/// window folding up into its header: same height, mark and padding. Compact (collapsed) drops
+/// the name and hugs the mark and what follows it, so the mark keeps its spot on screen.
 struct HeaderBar<Trailing: View>: View {
     let model: AppModel
+    var compact = false
     @ViewBuilder var trailing: Trailing
 
     static var height: CGFloat { 40 }
@@ -67,14 +71,16 @@ struct HeaderBar<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 8) {
             Sightline(on: !model.rows.isEmpty, size: 18, sightToken: model.sightToken)
-            Text("Argo")
-                .font(Theme.ui(13, .bold))
-                .kerning(0.26)
-            Spacer(minLength: 0)
+            if !compact {
+                Text("Argo")
+                    .font(Theme.ui(13, .bold))
+                    .kerning(0.26)
+                Spacer(minLength: 0)
+            }
             trailing
         }
         .padding(.horizontal, 12)
-        .frame(width: Theme.width, height: Self.height)
+        .frame(width: compact ? nil : Theme.width, height: Self.height)
     }
 }
 
@@ -278,17 +284,18 @@ private struct Readout: View {
     }
 }
 
-/// Collapsed: the header bar on its own, in the same place, with the count on the right (+ red
-/// lamp when Argo can't see Slack). Click expands, drag moves. Quiet (nothing waits): only the
-/// dim frame; "Nothing to address" slides out on hover, to the left, so the mark itself never
-/// moves under the pointer (the panel is pinned at its top-right corner).
+/// Collapsed: the header bar narrowed to the mark and the count (+ red lamp when Argo can't see
+/// Slack), the mark in the same place (the panel is pinned at its top-left corner). Click
+/// expands, drag moves. Quiet (nothing waits): only the dim frame; "Nothing to address" slides
+/// out on hover, to the left, so the mark itself never moves under the pointer (pinned at its
+/// top-right corner).
 struct PillView: View {
     let model: AppModel
     /// Draw the hover state (offscreen rendering only).
     var previewHover = false
 
     var body: some View {
-        if model.rows.isEmpty && model.statusOK {
+        if model.showsQuietMark {
             QuietMark(model: model, previewHover: previewHover)
         } else {
             CollapsedHeader(model: model, previewHover: previewHover)
@@ -305,7 +312,7 @@ private struct CollapsedHeader: View {
     var body: some View {
         let n = model.rows.count
         let hover = hovering || previewHover
-        HeaderBar(model: model) {
+        HeaderBar(model: model, compact: true) {
             if !model.statusOK {
                 Lamp(ok: false, ring: false)
                     .help(model.isSignedOut ? "Signed out of Slack" : "Can't check Slack")

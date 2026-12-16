@@ -53,7 +53,9 @@ enum RenderCommand {
     private static func render(_ model: AppModel, _ name: String, hover: Bool, into dir: URL) -> Bool {
         let root: AnyView = hover ? AnyView(PillView(model: model, previewHover: true).fixedSize()) : AnyView(ArgoRoot(model: model))
         let view = root
-            .frame(width: Theme.width + 40, alignment: .topTrailing)
+            // Same pinning as the panel: header states at the window's left edge, quiet at its right.
+            .frame(width: Theme.width, alignment: model.showsQuietMark ? .topTrailing : .topLeading)
+            .padding(.leading, 40)
             .padding(20)
             .background(LinearGradient(colors: [Color(hex: 0x6F8790), Color(hex: 0x47606A), Color(hex: 0x2E434C)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing))
