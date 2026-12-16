@@ -4,6 +4,12 @@ import Observation
 import ServiceManagement
 import SwiftUI
 
+/// Hands the first click to the content even while Argo isn't the key window, so a drag or a
+/// button works at once instead of the first click only focusing the panel.
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// Floating, non-activating panel that hugs its SwiftUI content, docked at a top-right anchor.
 final class ArgoPanel: NSPanel {
     /// Top-right corner of the open window, in screen coordinates (also what is saved).
@@ -96,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func buildPanel() {
         panel = ArgoPanel()
         panel.onUndo = { [weak self] in self?.model.undo() }
-        let host = NSHostingView(rootView: ArgoRoot(model: model) { [weak self] size in
+        let host = FirstMouseHostingView(rootView: ArgoRoot(model: model) { [weak self] size in
             self?.fit(size)
         })
         host.sizingOptions = []
