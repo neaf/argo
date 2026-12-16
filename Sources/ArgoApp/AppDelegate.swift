@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var model: AppModel!
     private var panel: ArgoPanel!
     private var statusItem: NSStatusItem!
+    private let menu = NSMenu()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = ProcessInfo.processInfo.arguments
@@ -76,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             source = live
         }
         model = AppModel(source: source)
+        model.panelDrag = makePanelDrag()
         buildPanel()
         buildStatusItem()
         observeModel()
@@ -99,12 +101,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.orderFrontRegardless()
     }
 
-    /// Pin to the top-right of the main screen (the one with the menu bar), as in the prototype.
+    /// Pin to where the user dragged the header last, or else to the top-right of the main screen
+    /// (the one with the menu bar), as in the prototype. A saved spot on a screen that is gone
+    /// falls back to the default.
     private func dock() {
-        guard let screen = NSScreen.screens.first else { return }
+        guard let main = NSScreen.screens.first else { return }
+        let v = main.visibleFrame
+        let fallback = NSPoint(x: v.maxX - 14, y: v.maxY - 12)
+        var anchor = fallback
+        if let saved = savedAnchor, let screen = screen(containing: saved) {
+            anchor = clamp(saved, to: screen)
+        }
+        place(anchor)
+    }
+
+    private func place(_ anchor: NSPoint) {
+        panel.anchor = anchor
+        let v = (screen(containing: anchor) ?? NSScreen.screens.first)?.visibleFrame ?? .zero
+        // The list fits below the header and status strip wherever the panel sits.
+        model.maxListHeight = max(160, min(v.height * 0.6, 540, anchor.y - v.minY - 110))
+    }
+
+    private func screen(containing p: NSPoint) -> NSScreen? {
+        NSScreen.screens.first { $0.visibleFrame.insetBy(dx: -1, dy: -1).contains(p) }
+    }
+
+    /// Keep the whole header bar on the screen's visible area.
+    private func clamp(_ p: NSPoint, to screen: NSScreen) -> NSPoint {
         let v = screen.visibleFrame
-        model.maxListHeight = min(v.height * 0.6, 540)
-        panel.anchor = NSPoint(x: v.maxX - 14, y: v.maxY - 12)
+        return NSPoint(x: min(max(p.x, v.minX + Theme.width), v.maxX),
+                       y: min(max(p.y, v.minY + HeaderBar<EmptyView>.height), v.maxY))
+    }
+
+    // MARK: Moving the panel by its header
+
+    private static let anchorKey = "panelAnchor"
+    private var dragOrigin: NSPoint?
+
+    private var savedAnchor: NSPoint? {
+        get {
+            guard let a = UserDefaults.standard.array(forKey: Self.anchorKey) as? [Double], a.count == 2
+            else { return nil }
+            return NSPoint(x: a[0], y: a[1])
+        }
+        set {
+            if let p = newValue {
+                UserDefaults.standard.set([Double(p.x), Double(p.y)], forKey: Self.anchorKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.anchorKey)
+            }
+        }
+    }
+
+    private func makePanelDrag() -> PanelDrag {
+        PanelDrag(
+            begin: { [weak self] in self?.dragOrigin = self?.panel.anchor },
+            move: { [weak self] d in
+                guard let self, let o = self.dragOrigin else { return }
+                let p = NSPoint(x: o.x + d.width, y: o.y + d.height)
+                let target = self.screen(containing: NSEvent.mouseLocation) ?? self.screen(containing: o)
+                self.place(target.map { self.clamp(p, to: $0) } ?? p)
+            },
+            end: { [weak self] in
+                guard let self else { return }
+                self.dragOrigin = nil
+                self.savedAnchor = self.panel.anchor
+            })
     }
 
     private func fit(_ size: CGSize) {
@@ -116,13 +178,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Status item
 
+    /// Click toggles expanded / collapsed; Cmd-click, Ctrl-click or right-click opens the menu.
+    /// The menu is attached only while it opens, so a plain click reaches `statusClicked`.
     private func buildStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.imagePosition = .imageLeading
-        let menu = NSMenu()
+        if let button = statusItem.button {
+            button.imagePosition = .imageLeading
+            button.target = self
+            button.action = #selector(statusClicked(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
         menu.delegate = self
-        statusItem.menu = menu
         updateChrome()
+    }
+
+    @objc private func statusClicked(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        let mods = event?.modifierFlags.intersection(.deviceIndependentFlagsMask) ?? []
+        if event?.type == .rightMouseUp || mods.contains(.command) || mods.contains(.control) {
+            statusItem.menu = menu
+            sender.performClick(nil)  // opens the menu under the item; returns when it closes
+            statusItem.menu = nil
+        } else {
+            togglePanel()
+        }
+    }
+
+    private func togglePanel() {
+        if !panel.isVisible {
+            model.expand()
+            panel.orderFrontRegardless()
+        } else if model.showsPill {
+            model.expand()
+        } else {
+            model.collapse()
+        }
     }
 
     private func observeModel() {
