@@ -1,0 +1,6 @@
+[
+  {
+    "type": "text",
+    "text": "{\"result\":\"User ID: UWK1DEGZD8P\\nUsername: ada.quill\\nDisplay Name: Ada Quill\\nReal Name: Ada Quill\\nPronouns: \\nTitle: Software Engineer\\nEmail: ada.quill@example.com\\nOrganization Name: example\\nPhone: \\nStatus:  \\nTimezone: Europe/Warsaw\\nAdmin: No\\nOwner: No\\nBot: No\\nRestricted: No\\n\"}"
+  }
+]
