@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Argo prototype</title>
+<style>
+  :root {
+    --ink: #1C2A31;
+    --muted: #5C6B71;
+    --faint: #8C999E;
+    --surface: rgba(243, 246, 245, 0.90);
+    --surface-solid: #F3F6F5;
+    --line: rgba(28, 42, 49, 0.10);
+    --peacock: #1D6A72;
+    --peacock-soft: rgba(29, 106, 114, 0.10);
+    --gold: #B98F2F;
+    --gold-soft: rgba(185, 143, 47, 0.14);
+    --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    --serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: var(--ui);
+    color: var(--ink);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--peacock); outline-offset: 2px; border-radius: 4px; }
+
+  /* ---------- Mock desktop ---------- */
+  .desktop {
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(120% 90% at 80% 10%, #6E8C8E 0%, transparent 60%),
+      radial-gradient(90% 80% at 10% 90%, #2B434B 0%, transparent 70%),
+      linear-gradient(160deg, #4F6C71, #33505A);
+  }
+  .menubar {
+    position: absolute; top: 0; left: 0; right: 0; height: 26px;
+    background: rgba(30, 44, 50, 0.32);
+    backdrop-filter: blur(20px);
+    color: rgba(255,255,255,.92);
+    font-size: 13px;
+    display: flex; align-items: center; gap: 18px; padding: 0 14px;
+  }
+  .menubar b { font-weight: 600; }
+  .menubar .right { margin-left: auto; display: flex; gap: 16px; align-items: center; }
+  .menubar .argo-status { display: inline-flex; align-items: center; gap: 4px; opacity: .9; }
+
+  .bg-window {
+    position: absolute; border-radius: 10px; overflow: hidden;
+    box-shadow: 0 20px 50px rgba(10, 20, 25, .35), 0 0 0 .5px rgba(0,0,0,.25);
+  }
+  .bg-window .titlebar {
+    height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 11px;
+    font-size: 12px;
+  }
+  .bg-window .lights span { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; }
+  .editor { left: 4%; top: 60px; width: 62%; height: 70%; background: #1F2528; }
+  .editor .titlebar { background: #262D31; color: #93A0A5; }
+  .editor .lights span { background: #48535A; }
+  .editor pre {
+    margin: 0; padding: 16px 20px; font-family: var(--mono); font-size: 12.5px; line-height: 1.7;
+    color: #A9B6BA;
+  }
+  .editor .k { color: #C89F6A; } .editor .s { color: #8DB596; } .editor .c { color: #5F6E74; } .editor .f { color: #8FB3C9; }
+  .terminal { left: 18%; bottom: 7%; width: 44%; height: 28%; background: #141A1C; }
+  .terminal .titlebar { background: #1E2528; color: #7D8A8F; }
+  .terminal .lights span { background: #3A4449; }
+  .terminal pre { margin: 0; padding: 12px 16px; font-family: var(--mono); font-size: 12px; line-height: 1.6; color: #92A39A; }
+  .browser { left: 50%; top: 110px; width: 30%; height: 44%; background: #E8ECEC; opacity: .9; }
+  .browser .titlebar { background: #D6DCDC; color: #5E6A6E; }
+  .browser .lights span { background: #B5BEC0; }
+  .browser .bars { padding: 18px; display: grid; gap: 10px; }
+  .browser .bars i { display: block; height: 9px; border-radius: 5px; background: #CBD3D4; }
+
+  /* ---------- Argo ---------- */
+  .argo-anchor {
+    position: absolute; top: 38px; right: 14px;
+    display: flex; flex-direction: column; align-items: flex-end;
+  }
+  .argo {
+    width: 336px;
+    background: var(--surface);
+    backdrop-filter: blur(28px) saturate(1.2);
+    border-radius: 14px;
+    box-shadow: 0 18px 44px rgba(12, 24, 30, .30), 0 0 0 .5px rgba(12, 24, 30, .28), inset 0 .5px 0 rgba(255,255,255,.7);
+    overflow: hidden;
+    transform-origin: top right;
+    transition: opacity .22s ease, transform .22s ease;
+  }
+  .argo[hidden] { display: none; }
+  .argo.shrinking { opacity: 0; transform: scale(.92); }
+
+  .argo-head {
+    display: flex; align-items: center; gap: 9px;
+    padding: 10px 10px 9px 13px;
+    border-bottom: 1px solid var(--line);
+    -webkit-user-select: none; user-select: none;
+  }
+  .wordmark { font-family: var(--serif); font-size: 16px; letter-spacing: .01em; font-weight: 600; }
+  .head-count { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .head-count strong { color: var(--ink); font-weight: 600; }
+  .head-spacer { flex: 1; }
+  .icon-btn {
+    border: 0; background: transparent; width: 26px; height: 26px; border-radius: 7px;
+    display: inline-grid; place-items: center; cursor: pointer; color: var(--muted);
+  }
+  .icon-btn:hover { background: rgba(28,42,49,.07); color: var(--ink); }
+
+  /* Sightline: four viewfinder corners framing a gold diamond while something waits */
+  .sightline { flex: none; display: block; }
+  .sightline .corners, .sightline .diamond { transform-box: view-box; transform-origin: 8px 8px; }
+  /* New arrival: the frame closes in on the diamond once, the diamond fades in */
+  .sightline.sighted .corners { animation: sight-frame 1.1s cubic-bezier(.2,.7,.2,1) 1; }
+  .sightline.sighted .diamond { animation: sight-diamond .9s ease-out 1; }
+  @keyframes sight-frame { 0% { transform: scale(1.18); opacity: .5; } 100% { transform: scale(1); opacity: 1; } }
+  @keyframes sight-diamond { 0% { transform: scale(.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+
+  .list {
+    max-height: min(62vh, 560px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .list::-webkit-scrollbar { width: 8px; }
+  .list::-webkit-scrollbar-thumb { background: rgba(28,42,49,.16); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
+
+  .item {
+    position: relative;
+    display: grid;
+    grid-template-columns: 22px 1fr auto;
+    column-gap: 8px;
+    padding: 10px 12px 11px 11px;
+    border-bottom: 1px solid var(--line);
+    cursor: default;
+    transition: background .15s ease;
+  }
+  .item:last-child { border-bottom: 0; }
+  .item:hover, .item:focus-within { background: rgba(255,255,255,.55); }
+  .item:focus-visible { outline-offset: -2px; border-radius: 0; }
+  .kind-glyph {
+    grid-row: 1 / span 3; width: 22px; height: 22px; border-radius: 6px;
+    display: grid; place-items: center;
+    color: var(--peacock); background: var(--peacock-soft);
+    margin-top: 1px;
+  }
+  .who {
+    font-family: var(--serif); font-size: 14.5px; font-weight: 600; line-height: 1.3;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+  }
+  .when {
+    font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums;
+    padding-top: 2px; text-align: right; white-space: nowrap;
+  }
+  .where {
+    grid-column: 2 / span 2;
+    font-size: 11.5px; color: var(--muted); line-height: 1.35; margin-top: 1px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .where .ch { color: var(--ink); font-weight: 500; }
+  .preview {
+    grid-column: 2 / span 2;
+    font-size: 13px; line-height: 1.42; color: #2E3D44; margin: 4px 0 0;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .preview .at { color: var(--peacock); font-weight: 600; }
+  .snippet {
+    grid-column: 2 / span 2;
+    margin: 6px 0 0; padding: 6px 8px; border-radius: 6px;
+    background: rgba(28,42,49,.06); font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+    color: #2E3D44; white-space: pre; overflow: hidden; max-height: calc(1.5em * 2 + 12px);
+    -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent);
+            mask-image: linear-gradient(90deg, #000 85%, transparent);
+  }
+  .actions {
+    position: absolute; top: 7px; right: 8px;
+    display: flex; gap: 2px;
+    padding: 2px; border-radius: 8px;
+    background: var(--surface-solid);
+    box-shadow: 0 1px 3px rgba(12,24,30,.12), 0 0 0 .5px rgba(12,24,30,.12);
+    opacity: 0; pointer-events: none; transition: opacity .12s ease;
+  }
+  .item:hover .actions, .item:focus-within .actions { opacity: 1; pointer-events: auto; }
+  .act {
+    border: 0; background: transparent; cursor: pointer;
+    height: 24px; padding: 0 8px; border-radius: 6px;
+    display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink);
+  }
+  .act:hover { background: rgba(28,42,49,.07); }
+  .act.done { color: var(--peacock); font-weight: 600; }
+  .act.done:hover { background: var(--peacock-soft); }
+
+  .item.arriving { animation: arrive .45s cubic-bezier(.2,.8,.2,1) both; }
+  .item.arriving::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--gold);
+    animation: fadeMark 6s ease forwards;
+  }
+  .item.arriving { background-color: var(--gold-soft); transition: background-color 4s ease; }
+  .item.settled { background-color: transparent; }
+  @keyframes arrive { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+  @keyframes fadeMark { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+
+  .item.leaving, .group.leaving {
+    overflow: hidden;
+    transition: height .24s ease, opacity .18s ease, padding .24s ease;
+    opacity: 0;
+  }
+
+  /* Grouped by conversation */
+  .group { border-bottom: 1px solid var(--line); }
+  .group:last-child { border-bottom: 0; }
+  .group-head {
+    position: relative;
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 12px 3px 11px;
+    font-size: 12px; color: var(--muted);
+  }
+  .group-head .kind-glyph { grid-row: auto; margin: 0; }
+  .group-name { color: var(--ink); font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .group-n { font-variant-numeric: tabular-nums; }
+  .group-head .act { margin-left: auto; opacity: 0; transition: opacity .12s ease; font-size: 11.5px; height: 22px; }
+  .group-head:hover .act, .group-head:focus-within .act { opacity: 1; }
+  .group .item { border-bottom: 0; padding-top: 6px; padding-bottom: 8px; }
+  .group .item .kind-glyph { visibility: hidden; }
+  .group .item:last-child { padding-bottom: 11px; }
+  .group .item .who { font-size: 13.5px; }
+
+  .empty-note {
+    padding: 26px 20px 28px; text-align: center; color: var(--muted); font-size: 13px; line-height: 1.5;
+  }
+  .empty-note strong { display: block; color: var(--ink); font-family: var(--serif); font-size: 15px; font-weight: 600; margin-bottom: 2px; }
+
+  /* Toast lives in the window footer */
+  .toast {
+    display: flex; align-items: center; gap: 10px;
+    margin: 0; padding: 8px 10px 8px 13px;
+    border-top: 1px solid var(--line);
+    background: rgba(255,255,255,.6);
+    font-size: 12.5px; color: var(--ink);
+    animation: arrive .2s ease both;
+  }
+  .toast[hidden] { display: none; }
+  .toast .msg { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toast .undo {
+    border: 0; background: var(--peacock); color: #fff; border-radius: 6px; height: 24px; padding: 0 10px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .toast .undo:hover { background: #17575E; }
+  .toast .undo[hidden] { display: none; }
+
+  /* Collapsed pill and empty quiet state */
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 11px 0 7px; border-radius: 14px;
+    border: 0; cursor: pointer;
+    background: var(--surface);
+    backdrop-filter: blur(24px);
+    box-shadow: 0 6px 18px rgba(12,24,30,.25), 0 0 0 .5px rgba(12,24,30,.25);
+    font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink);
+    transition: opacity .3s ease, padding .2s ease;
+  }
+  .pill[hidden] { display: none; }
+  .pill.quiet {
+    height: 20px; padding: 0 6px; gap: 0; opacity: .42;
+    box-shadow: 0 0 0 .5px rgba(12,24,30,.2);
+    background: rgba(243,246,245,.55);
+  }
+  .pill.quiet:hover, .pill.quiet:focus-visible { opacity: .9; }
+  .pill .pill-label { font-weight: 500; color: var(--muted); font-size: 12px; }
+  .pill.quiet .pill-count, .pill.quiet .pill-label { display: none; }
+  .pill.quiet .quiet-tip {
+    max-width: 0; overflow: hidden; white-space: nowrap; font-size: 11.5px; font-weight: 500; color: var(--muted);
+    transition: max-width .25s ease, margin .25s ease;
+  }
+  .pill.quiet:hover .quiet-tip, .pill.quiet:focus-visible .quiet-tip { max-width: 160px; margin-left: 5px; }
+  .pill:not(.quiet) .quiet-tip { display: none; }
+
+  /* ---------- Prototype controls (not part of Argo) ---------- */
+  .controls {
+    position: fixed; left: 16px; bottom: 16px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px;
+    max-width: calc(100vw - 32px);
+    padding: 10px 14px;
+    background: rgba(250, 250, 248, .96);
+    border: 1.5px dashed #9A7A2A;
+    border-radius: 10px;
+    font-family: var(--ui); font-size: 12px; color: #3A3426;
+    box-shadow: 0 8px 24px rgba(0,0,0,.25);
+    z-index: 10;
+  }
+  .controls .tag { font-weight: 700; color: #7A5E17; }
+  .ctl { display: flex; align-items: center; gap: 6px; }
+  .ctl > span { color: #6B6350; }
+  .seg { display: inline-flex; border: 1px solid #CFC6AE; border-radius: 7px; overflow: hidden; background: #fff; }
+  .seg button {
+    border: 0; background: transparent; padding: 5px 9px; cursor: pointer; font-size: 12px; color: #3A3426;
+    border-right: 1px solid #E2DBC8;
+  }
+  .seg button:last-child { border-right: 0; }
+  .seg button[aria-pressed="true"] { background: #3A3426; color: #fff; }
+  .seg button:hover:not([aria-pressed="true"]) { background: #F3EEDF; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  }
+  @media (max-width: 720px) {
+    .editor { width: 92%; } .browser, .terminal { display: none; }
+    .argo { width: min(336px, calc(100vw - 28px)); }
+  }
+</style>
+</head>
+<body>
+
+<div class="desktop" aria-hidden="true">
+  <div class="menubar">
+    <b>Code</b><span>File</span><span>Edit</span><span>Selection</span><span>View</span><span>Go</span>
+    <div class="right">
+      <span class="argo-status" id="menuStatus"></span>
+      <span>Wed 16 Dec</span><span>14:32</span>
+    </div>
+  </div>
+
+  <div class="bg-window editor">
+    <div class="titlebar"><span class="lights"><span></span><span></span><span></span></span>ledger_worker.ts — payments-api</div>
+<pre><span class="c">// Retry ledger writes with jittered backoff</span>
+<span class="k">export async function</span> <span class="f">writeEntry</span>(entry: LedgerEntry, attempt = <span class="s">0</span>) {
+  <span class="k">try</span> {
+    <span class="k">await</span> db.<span class="f">insert</span>(<span class="s">"ledger_entries"</span>, entry);
+  } <span class="k">catch</span> (err) {
+    <span class="k">if</span> (attempt &gt;= MAX_ATTEMPTS) <span class="k">throw</span> err;
+    <span class="k">const</span> delay = <span class="f">backoff</span>(attempt) + Math.<span class="f">random</span>() * <span class="s">120</span>;
+    <span class="k">await</span> <span class="f">sleep</span>(delay);
+    <span class="k">return</span> <span class="f">writeEntry</span>(entry, attempt + <span class="s">1</span>);
+  }
+}
+
+<span class="k">export function</span> <span class="f">backoff</span>(attempt: number) {
+  <span class="k">return</span> Math.<span class="f">min</span>(<span class="s">2_000</span>, <span class="s">100</span> * <span class="s">2</span> ** attempt);
+}</pre>
+  </div>
+  <div class="bg-window browser">
+    <div class="titlebar"><span class="lights"><span></span><span></span><span></span></span>Grafana: payments-api latency</div>
+    <div class="bars"><i style="width:70%"></i><i style="width:92%"></i><i style="width:54%"></i><i style="width:80%"></i><i style="width:66%"></i><i style="width:88%"></i></div>
+  </div>
+  <div class="bg-window terminal">
+    <div class="titlebar"><span class="lights"><span></span><span></span><span></span></span>zsh</div>
+<pre>$ pnpm test ledger
+ PASS  src/ledger/ledger_worker.test.ts (14 tests)
+ PASS  src/ledger/backoff.test.ts (6 tests)
+Tests  20 passed
+$ ▍</pre>
+  </div>
+</div>
+
+<!-- Argo: floats top-right, always on top -->
+<div class="argo-anchor">
+  <button class="pill" id="pill" hidden aria-label="Expand Argo">
+    <svg class="sightline" id="pillMark" width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"></svg>
+    <span class="pill-count" id="pillCount">0</span>
+    <span class="pill-label" id="pillLabel">to address</span>
+    <span class="quiet-tip">Nothing to address</span>
+  </button>
+
+  <section class="argo" id="argo" aria-label="Argo: things to address">
+    <header class="argo-head">
+      <svg class="sightline" id="headMark" width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"></svg>
+      <span class="wordmark">Argo</span>
+      <span class="head-count" id="headCount" aria-live="polite"></span>
+      <span class="head-spacer"></span>
+      <button class="icon-btn" id="collapseBtn" aria-label="Collapse to count" title="Collapse">
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div class="list" id="list" role="list"></div>
+    <div class="toast" id="toast" role="status" hidden>
+      <span class="msg" id="toastMsg"></span>
+      <button class="undo" id="undoBtn">Undo</button>
+    </div>
+  </section>
+</div>
+
+<!-- Prototype controls -->
+<div class="controls" role="group" aria-label="Prototype controls">
+  <span class="tag">Prototype controls</span>
+  <div class="ctl"><span>State</span>
+    <div class="seg" id="stateSeg">
+      <button data-state="empty">Empty</button>
+      <button data-state="few">A few</button>
+      <button data-state="busy">Busy</button>
+      <button data-state="arrive">New arrives</button>
+    </div>
+  </div>
+  <div class="ctl"><span>List</span>
+    <div class="seg" id="groupSeg">
+      <button data-group="flat">Flat, by time</button>
+      <button data-group="conv">By conversation</button>
+    </div>
+  </div>
+  <div class="ctl"><span>Order</span>
+    <div class="seg" id="orderSeg">
+      <button data-order="newest">Newest first</button>
+      <button data-order="oldest">Oldest first</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const ME = "sam";
+  // ---------- Fake Slack data (all fictional) ----------
+  // kind: dm | group | channel | thread | broadcast
+  const FEW = [
+    { id: "a1", kind: "dm", who: "Maya Okafor", conv: "dm:maya", mins: 6,
+      text: "Got a sec after standup? Want to sanity-check the retry logic before I merge." },
+    { id: "a2", kind: "thread", who: "Jonas Lindqvist", conv: "th:backend:drain", channel: "backend", thread: "Graceful shutdown for workers", mins: 14,
+      text: "@sam does this timeout look right to you, or should we bump it?",
+      code: "await queue.drain({ timeoutMs: 5_000 });\nprocess.exit(0);" },
+    { id: "a3", kind: "broadcast", who: "Priya Raman", conv: "ch:incidents", channel: "incidents", tag: "@here", mins: 31,
+      text: "@here payments-api p95 is climbing again. Anyone who touched the ledger worker this week, please check in." },
+    { id: "a4", kind: "group", who: "Tomás Ferreira", conv: "g:tomas-ines", members: ["Tomás", "Ines"], mins: 72,
+      text: "Okay so here is where we landed after the call: we keep the old webhook endpoint alive until the end of January, mobile switches to the new one in their next release, and @sam owns the migration script plus the backfill for the 40k accounts that never got a region set. Ines will write the comms. Shout if any of that is wrong, otherwise I'll put it in the doc tonight." }
+  ];
+  const MORE = [
+    { id: "b1", kind: "channel", who: "Adaeze Nwosu", conv: "ch:design-review", channel: "design-review", mins: 9,
+      text: "@sam can you check if the empty state for the export page is technically doable? Figma link in the thread above." },
+    { id: "b2", kind: "thread", who: "Kenji Mori", conv: "th:backend:drain", channel: "backend", thread: "Graceful shutdown for workers", mins: 11,
+      text: "+1 to Jonas, 5s felt short in staging. @sam you wrote the original, what was the reasoning?" },
+    { id: "b3", kind: "broadcast", who: "Lukas Brandt", conv: "ch:incidents", channel: "incidents", tag: "@channel", mins: 24,
+      text: "@channel incident channel is open for the p95 regression: #inc-2291. Comms owner is Priya, tech lead is Lukas." },
+    { id: "b4", kind: "dm", who: "Maya Okafor", conv: "dm:maya", mins: 38,
+      text: "Also, did you see my comment on the backoff cap? 2s might be too low for the bulk path." },
+    { id: "b5", kind: "channel", who: "Ravi Shah", conv: "ch:backend", channel: "backend", mins: 47,
+      text: "@sam heads up, the nightly reconciliation job failed twice this week on the same shard." },
+    { id: "b6", kind: "dm", who: "Elena Duarte", conv: "dm:elena", mins: 55,
+      text: "Thanks for the review yesterday! Pushed the changes, would love a second look when you can." },
+    { id: "b7", kind: "thread", who: "Sofia Marchetti", conv: "th:design:tokens", channel: "design-review", thread: "Spacing tokens v2", mins: 88,
+      text: "@sam are the new spacing tokens safe to ship in the web build, or does anything still read the old ones?" },
+    { id: "b8", kind: "broadcast", who: "Noor Haddad", conv: "ch:eng-all", channel: "eng-all", tag: "@here", mins: 120,
+      text: "@here reminder that the on-call handover moves to Thursdays starting next week." },
+    { id: "b9", kind: "group", who: "Ines Bauer", conv: "g:tomas-ines", members: ["Tomás", "Ines"], mins: 64,
+      text: "Draft comms are up. @sam can you confirm the cutoff date is the 31st?" },
+    { id: "b10", kind: "group", who: "Oskar Weiss", conv: "g:oskar-hana-felix", members: ["Oskar", "Hana", "Felix"], mins: 140,
+      text: "Lunch Friday for Hana's last week? Sam, you in?" },
+    { id: "b11", kind: "dm", who: "Felix Arnaud", conv: "dm:felix", mins: 190,
+      text: "Can I borrow you for 15 min tomorrow about the flaky integration tests?" },
+    { id: "b12", kind: "channel", who: "Hana Kobayashi", conv: "ch:backend", channel: "backend", mins: 260,
+      text: "@sam I think your migration from last week dropped the index on ledger_entries.account_id, query plans look off." },
+    { id: "b13", kind: "thread", who: "Priya Raman", conv: "th:incidents:p95", channel: "incidents", thread: "p95 regression, timeline", mins: 19,
+      text: "@sam you're listed as the last deploy to ledger-worker, can you add what changed to the timeline?" },
+    { id: "b14", kind: "dm", who: "Jonas Lindqvist", conv: "dm:jonas", mins: 1460,
+      text: "No rush, but the RFC on idempotency keys is ready for comments." }
+  ];
+  const ARRIVALS = [
+    { kind: "dm", who: "Maya Okafor", conv: "dm:maya",
+      text: "Never mind the call, I left the question in the PR instead. Whenever you have a minute." },
+    { kind: "thread", who: "Kenji Mori", conv: "th:backend:drain", channel: "backend", thread: "Graceful shutdown for workers",
+      text: "@sam found the original ticket, it was 5s because of the Heroku limit. We're not on Heroku anymore." },
+    { kind: "broadcast", who: "Lukas Brandt", conv: "ch:incidents", channel: "incidents", tag: "@here",
+      text: "@here rollback of ledger-worker is done, p95 is back under 300ms. Watching for 30 more minutes." },
+    { kind: "channel", who: "Adaeze Nwosu", conv: "ch:design-review", channel: "design-review",
+      text: "@sam thanks! One more: can the table keep its scroll position when filters change?" },
+    { kind: "group", who: "Hana Kobayashi", conv: "g:oskar-hana-felix", members: ["Oskar", "Hana", "Felix"],
+      text: "Booked a table for four at 12:30 on Friday." }
+  ];
+
+  // ---------- Glyphs ----------
+  const G = {
+    dm: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2.5 3.5h11v7h-6l-3.5 2.5v-2.5h-1.5z"/></svg>',
+    group: '<svg width="14" height="13" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6.5" cy="6" r="2.6"/><circle cx="12" cy="6" r="2.6"/><path d="M1.8 13.5c.6-2.2 2.4-3.4 4.7-3.4s4.1 1.2 4.7 3.4M9.6 10.4c.7-.2 1.5-.3 2.4-.3 2.3 0 4.1 1.2 4.7 3.4" stroke-linecap="round"/></svg>',
+    channel: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="2.6"/><path d="M10.6 8v1.2c0 1.2 1 1.9 2 1.4 1-.5 1.4-1.6 1.4-2.6A6 6 0 1 0 10.4 13.5" stroke-linecap="round"/></svg>',
+    thread: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v4.5c0 2 1.5 3.5 3.5 3.5H13"/><path d="M10 8l3 3-3 3"/></svg>',
+    broadcast: '<svg width="14" height="13" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="9" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M5.8 4.8a4.5 4.5 0 0 0 0 6.4M12.2 4.8a4.5 4.5 0 0 1 0 6.4M3.3 2.5a8 8 0 0 0 0 11M14.7 2.5a8 8 0 0 1 0 11"/></svg>'
+  };
+  const CHECK = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3l2.3 2.2 4.7-5"/></svg>';
+  const OPEN = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2.5H2.5v7h7V7M7 2.5h2.5V5M9.5 2.5L5.5 6.5"/></svg>';
+
+  // Sightline mark (viewBox 0 0 16 16): corners frame a gold diamond while something waits;
+  // an empty frame means nothing to address. mono: menu-bar rendering, all in currentColor.
+  function sightlineSVG(on, mono = false) {
+    const sw = on ? 1.6 : 1.2;
+    const corners = `<path class="corners" d="M2 5.4 V2 H5.4 M10.6 2 H14 V5.4 M14 10.6 V14 H10.6 M5.4 14 H2 V10.6" fill="none" stroke="${mono ? "currentColor" : "#1D6A72"}" stroke-width="${sw}" stroke-linecap="square"/>`;
+    return on ? corners + `<path class="diamond" d="M8 4.6 L11.4 8 L8 11.4 L4.6 8 Z" fill="${mono ? "currentColor" : "#B98F2F"}"/>` : corners;
+  }
+
+  // ---------- State ----------
+  let items = [];
+  let grouping = "flat";
+  let order = "oldest";
+  let collapsed = false;     // user collapsed the window to the pill
+  let undoStack = [];
+  let toastTimer = null;
+  let arrivalIdx = 0;
+  let freshIds = new Set();
+  let openedEmpty = false;  // user opened the quiet dot by hand
+  let seq = 0;
+
+  const $ = (id) => document.getElementById(id);
+  const argo = $("argo"), list = $("list"), pill = $("pill");
+
+  function esc(s) { return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+  function markup(text) {
+    return esc(text).replace(/(@here|@channel|@sam\b)/g, '<span class="at">$1</span>');
+  }
+  function rel(mins) {
+    if (mins < 1) return "now";
+    if (mins < 60) return mins + "m";
+    if (mins < 24 * 60) return Math.floor(mins / 60) + "h";
+    if (mins < 48 * 60) return "Yesterday";
+    return Math.floor(mins / 1440) + "d";
+  }
+  function clock(mins) {
+    const t = new Date(2026, 11, 16, 14, 32); t.setMinutes(t.getMinutes() - mins);
+    return t.toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  }
+  function whereHTML(it) {
+    switch (it.kind) {
+      case "dm": return "Direct message";
+      case "group": return "Group DM with " + esc(it.members.join(", ")) + " and you";
+      case "channel": return 'Mentioned you in <span class="ch">#' + esc(it.channel) + "</span>";
+      case "thread": return 'Thread in <span class="ch">#' + esc(it.channel) + "</span>: " + esc(it.thread);
+      case "broadcast": return esc(it.tag) + ' in <span class="ch">#' + esc(it.channel) + "</span>";
+    }
+  }
+  function kindName(it) {
+    return { dm: "Direct message", group: "Group DM", channel: "Mention in channel", thread: "Mention in thread", broadcast: it.tag + " mention" }[it.kind];
+  }
+  function convTitle(it) {
+    switch (it.kind) {
+      case "dm": return esc(it.who);
+      case "group": return esc(it.members.join(", ")) + " and you";
+      case "thread": return "#" + esc(it.channel) + ": " + esc(it.thread);
+      default: return "#" + esc(it.channel);
+    }
+  }
+  function sorted(arr) {
+    return arr.slice().sort((a, b) => order === "newest" ? a.mins - b.mins : b.mins - a.mins);
+  }
+
+  function itemHTML(it, inGroup) {
+    const fresh = freshIds.has(it.id) ? " arriving" : "";
+    return `<article class="item${fresh}" role="listitem" tabindex="0" data-id="${it.id}"
+        aria-label="${esc(kindName(it))} from ${esc(it.who)}, ${esc(rel(it.mins))}">
+      <span class="kind-glyph" title="${esc(kindName(it))}">${G[it.kind]}</span>
+      <span class="who">${inGroup && it.kind === "dm" ? "" : esc(it.who)}</span>
+      <time class="when" title="${esc(clock(it.mins))}">${rel(it.mins)}</time>
+      ${inGroup ? "" : `<span class="where">${whereHTML(it)}</span>`}
+      <p class="preview">${markup(it.text)}</p>
+      ${it.code ? `<pre class="snippet">${esc(it.code)}</pre>` : ""}
+      <span class="actions">
+        <button class="act" data-act="open" aria-label="Open in Slack">${OPEN}Open</button>
+        <button class="act done" data-act="done" aria-label="Mark as addressed">${CHECK}Addressed</button>
+      </span>
+    </article>`;
+  }
+
+  function render() {
+    const n = items.length;
+    // Count
+    $("headCount").innerHTML = n ? `<strong>${n}</strong> to address` : "Nothing to address";
+    $("pillCount").textContent = n;
+    $("pillLabel").textContent = "to address";
+    $("menuStatus").innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">${sightlineSVG(n > 0, true)}</svg>${n ? n : ""}`;
+    $("headMark").innerHTML = sightlineSVG(n > 0);
+    $("pillMark").innerHTML = sightlineSVG(n > 0);
+    const markSize = n === 0 ? 14 : 18; // the quiet pill carries the smaller frame
+    $("pillMark").setAttribute("width", markSize); $("pillMark").setAttribute("height", markSize);
+
+    // Window vs pill
+    const undoPending = !$("toast").hidden && undoStack.length > 0;
+    const quiet = n === 0 && !undoPending && !openedEmpty;
+    const showPill = collapsed || quiet;
+    argo.hidden = showPill;
+    pill.hidden = !showPill;
+    pill.classList.toggle("quiet", n === 0);
+    pill.setAttribute("aria-label", n ? `Argo: ${n} to address. Expand` : "Argo: nothing to address. Expand");
+
+    // List
+    if (!n) {
+      list.innerHTML = `<div class="empty-note"><strong>Nothing to address</strong>New mentions and direct messages will show up here.</div>`;
+      return;
+    }
+    if (grouping === "flat") {
+      list.innerHTML = sorted(items).map(it => itemHTML(it, false)).join("");
+    } else {
+      const groups = new Map();
+      for (const it of sorted(items)) {
+        if (!groups.has(it.conv)) groups.set(it.conv, []);
+        groups.get(it.conv).push(it);
+      }
+      list.innerHTML = [...groups.values()].map(g => {
+        const first = g[0];
+        return `<section class="group" data-conv="${esc(first.conv)}" aria-label="${convTitle(first)}">
+          <div class="group-head">
+            <span class="kind-glyph" title="${esc(kindName(first))}">${G[first.kind]}</span>
+            <span class="group-name">${convTitle(first)}</span>
+            ${g.length > 1 ? `<span class="group-n">${g.length}</span>` : ""}
+            ${g.length > 1 ? `<button class="act done" data-act="doneall" aria-label="Mark all ${g.length} as addressed">${CHECK}All addressed</button>` : ""}
+          </div>
+          ${g.map(it => itemHTML(it, true)).join("")}
+        </section>`;
+      }).join("");
+    }
+    // Let new arrivals settle: the gold wash fades on its own
+    if (freshIds.size) {
+      const ids = [...freshIds];
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        ids.forEach(id => {
+          const el = list.querySelector(`[data-id="${id}"]`);
+          if (el) setTimeout(() => el.classList.add("settled"), 400);
+        });
+      }));
+      setTimeout(() => ids.forEach(id => freshIds.delete(id)), 6500);
+    }
+  }
+
+  function showToast(msg, withUndo) {
+    $("toastMsg").textContent = msg;
+    $("undoBtn").hidden = !withUndo;
+    $("toast").hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, withUndo ? 6000 : 2600);
+  }
+  function hideToast() {
+    $("toast").hidden = true;
+    undoStack = [];
+    render();
+  }
+
+  function animateOut(el, done) {
+    const h = el.getBoundingClientRect().height;
+    el.style.height = h + "px";
+    el.getBoundingClientRect();
+    el.classList.add("leaving");
+    el.style.height = "0px"; el.style.paddingTop = "0px"; el.style.paddingBottom = "0px";
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setTimeout(done, reduce ? 0 : 240);
+  }
+
+  function markAddressed(ids, el) {
+    const removed = items.filter(it => ids.includes(it.id));
+    if (!removed.length) return;
+    const finish = () => {
+      items = items.filter(it => !ids.includes(it.id));
+      undoStack = [removed];
+      $("toast").hidden = false; // keep the window open while undo is possible
+      render();
+      showToast(removed.length === 1 ? `Marked addressed: ${removed[0].who}` : `Marked ${removed.length} addressed`, true);
+    };
+    if (el) animateOut(el, finish); else finish();
+  }
+
+  function undo() {
+    const last = undoStack.pop();
+    if (!last) return;
+    items = items.concat(last);
+    clearTimeout(toastTimer);
+    $("toast").hidden = true;
+    render();
+    showToast(last.length === 1 ? "Back in the list" : `${last.length} back in the list`, false);
+  }
+
+  function openInSlack(it) {
+    const place = it.kind === "dm" ? `your DM with ${it.who}` : it.kind === "group" ? "the group DM" : `#${it.channel}`;
+    showToast(`Opening ${place} in Slack`, false);
+  }
+
+  function arrive() {
+    const src = ARRIVALS[arrivalIdx++ % ARRIVALS.length];
+    const it = Object.assign({}, src, { id: "n" + (++seq), mins: 0 });
+    // the rest of the list ages a little
+    items.forEach(x => x.mins += 1);
+    items.push(it);
+    freshIds.add(it.id);
+    if (items.length === 1) collapsed = false; // the quiet dot opens into the window
+    render();
+    const mark = collapsed ? $("pillMark") : $("headMark");
+    mark.classList.remove("sighted"); void mark.getBoundingClientRect(); mark.classList.add("sighted");
+  }
+
+  // ---------- Events ----------
+  list.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-act]");
+    if (!btn) return;
+    if (btn.dataset.act === "doneall") {
+      const g = btn.closest(".group");
+      const ids = items.filter(it => it.conv === g.dataset.conv).map(it => it.id);
+      markAddressed(ids, g);
+      return;
+    }
+    const row = btn.closest(".item");
+    const it = items.find(x => x.id === row.dataset.id);
+    if (btn.dataset.act === "done") {
+      const grp = row.closest(".group");
+      const lastInGroup = grp && grp.querySelectorAll(".item").length === 1;
+      markAddressed([it.id], lastInGroup ? grp : row);
+    } else openInSlack(it);
+  });
+  list.addEventListener("keydown", (e) => {
+    const row = e.target.closest(".item");
+    if (!row || e.target !== row) return;
+    const it = items.find(x => x.id === row.dataset.id);
+    if (e.key === "Enter") openInSlack(it);
+    if (e.key === "e" || e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); markAddressed([it.id], row); }
+  });
+  $("undoBtn").addEventListener("click", undo);
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "z") { e.preventDefault(); undo(); }
+  });
+  $("collapseBtn").addEventListener("click", () => {
+    argo.classList.add("shrinking");
+    setTimeout(() => { argo.classList.remove("shrinking"); collapsed = true; openedEmpty = false; render(); pill.focus(); }, 180);
+  });
+  pill.addEventListener("click", () => {
+    collapsed = false;
+    // an empty window opened by hand stays until collapsed
+    openedEmpty = items.length === 0;
+    render();
+  });
+
+  function press(segId, attr, val) {
+    document.querySelectorAll(`#${segId} button`).forEach(b => b.setAttribute("aria-pressed", String(b.dataset[attr] === val)));
+  }
+  function setState(s) {
+    clearTimeout(toastTimer); $("toast").hidden = true; undoStack = []; freshIds.clear(); collapsed = false; openedEmpty = false;
+    const clone = a => a.map(x => Object.assign({}, x));
+    if (s === "empty") items = [];
+    if (s === "few") items = clone(FEW);
+    if (s === "busy") items = clone(FEW.concat(MORE));
+    if (s === "arrive") { items = clone(FEW).slice(0, 3); render(); press("stateSeg", "state", s); setTimeout(arrive, 700); return; }
+    press("stateSeg", "state", s);
+    render();
+  }
+  $("stateSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    // clicking "New arrives" again while in that state sends another message
+    if (b.dataset.state === "arrive" && b.getAttribute("aria-pressed") === "true") { arrive(); return; }
+    setState(b.dataset.state);
+  });
+  $("groupSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    grouping = b.dataset.group; press("groupSeg", "group", grouping); render();
+  });
+  $("orderSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    order = b.dataset.order; press("orderSeg", "order", order); render();
+  });
+
+  press("groupSeg", "group", grouping);
+  press("orderSeg", "order", order);
+  const initial = new URLSearchParams(location.search).get("state") || "few";
+  setState(initial);
+  window.__argo = { setState, arrive, get items() { return items; } };
+})();
+</script>
+</body>
+</html>

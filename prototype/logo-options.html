@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Argo: options for a new mark</title>
+<style>
+  :root {
+    --ink: #1C2A31;
+    --muted: #5C6B71;
+    --faint: #8C999E;
+    --surface: rgba(243, 246, 245, 0.90);
+    --line: rgba(28, 42, 49, 0.10);
+    --peacock: #1D6A72;
+    --peacock-soft: rgba(29, 106, 114, 0.16);
+    --gold: #B98F2F;
+    --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    --serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: #DCE4E3; }
+  body {
+    margin: 0; font-family: var(--ui); color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(80% 50% at 85% 0%, rgba(29,106,114,.18), transparent 70%),
+      linear-gradient(180deg, #E6ECEB, #D7E0DF);
+    min-height: 100vh;
+  }
+  main { max-width: 1260px; margin: 0 auto; padding: 56px 28px 72px; }
+
+  header.intro { max-width: 640px; margin-bottom: 40px; }
+  h1 { font-family: var(--serif); font-weight: 600; font-size: 34px; line-height: 1.15; margin: 0 0 12px; letter-spacing: -.005em; }
+  .intro p { margin: 0 0 8px; font-size: 15px; line-height: 1.55; color: var(--muted); }
+  .intro p strong { color: var(--ink); font-weight: 600; }
+
+  /* Column heads, shared by all option rows */
+  .grid {
+    display: grid;
+    grid-template-columns: 270px 96px 236px repeat(3, minmax(150px, 1fr));
+    column-gap: 0;
+  }
+  .colheads { position: sticky; top: 0; z-index: 2; padding: 10px 0 8px; background: rgba(222,230,229,.88); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+  .colheads div { font-size: 12px; color: var(--muted); font-weight: 500; padding: 0 12px; }
+  .colheads div small { display: block; color: var(--faint); font-weight: 400; font-size: 11px; margin-top: 1px; }
+
+  .option {
+    margin-top: 18px;
+    background: var(--surface);
+    backdrop-filter: blur(28px) saturate(1.2);
+    border-radius: 14px;
+    box-shadow: 0 10px 30px rgba(12,24,30,.10), 0 0 0 .5px rgba(12,24,30,.18), inset 0 .5px 0 rgba(255,255,255,.7);
+    overflow: hidden;
+  }
+  .option.recommended { box-shadow: 0 14px 36px rgba(12,24,30,.16), 0 0 0 1.5px var(--peacock), inset 0 .5px 0 rgba(255,255,255,.7); }
+  .option .grid { grid-template-rows: auto auto; }
+
+  .about { grid-row: 1 / span 2; display: flex; gap: 16px; padding: 20px 18px 18px 20px; border-right: 1px solid var(--line); }
+  .about .big { flex: none; width: 64px; height: 64px; display: grid; place-items: center; }
+  .about h2 { font-family: var(--serif); font-weight: 600; font-size: 19px; margin: 2px 0 6px; line-height: 1.2; }
+  .about p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  .badge { display: inline-block; margin-top: 10px; padding: 3px 8px 3px 7px; border-radius: 6px; background: var(--peacock); color: #fff; font-size: 11.5px; font-weight: 600; }
+  .why { margin-top: 6px !important; color: var(--ink) !important; font-size: 12.5px !important; }
+
+  .state { padding: 0 12px 0 14px; display: flex; align-items: center; font-size: 12px; color: var(--muted); border-right: 1px solid var(--line); }
+  .cell { display: flex; align-items: center; padding: 14px 12px; min-height: 64px; }
+  .r1 { border-bottom: 1px solid var(--line); }
+
+  /* Window header sample */
+  .head { display: flex; align-items: center; gap: 9px; padding: 7px 12px 7px 11px; border-radius: 9px; background: rgba(255,255,255,.55); box-shadow: 0 0 0 .5px rgba(12,24,30,.14); white-space: nowrap; }
+  .head .wm { font-family: var(--serif); font-size: 16px; font-weight: 600; letter-spacing: .01em; }
+  .head .ct { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .head .ct strong { color: var(--ink); font-weight: 600; }
+
+  /* Menu bar samples */
+  .bar { display: inline-flex; align-items: center; gap: 14px; height: 24px; padding: 0 10px; border-radius: 6px; font-size: 13px; white-space: nowrap; }
+  .bar.light { background: rgba(246,246,246,.96); color: #1d1d1f; box-shadow: 0 0 0 .5px rgba(0,0,0,.12); }
+  .bar.dark { background: #2A3A40; color: rgba(255,255,255,.92); }
+  .bar .status { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+  .bar .clock { opacity: .85; }
+
+  /* Pill samples sit on a desktop swatch */
+  .desk { display: flex; align-items: center; justify-content: flex-end; width: 100%; height: 46px; padding: 0 10px; border-radius: 9px;
+    background: radial-gradient(120% 120% at 80% 0%, #6E8C8E 0%, transparent 70%), linear-gradient(160deg, #4F6C71, #33505A); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px 0 7px; border-radius: 14px;
+    background: var(--surface); box-shadow: 0 6px 18px rgba(12,24,30,.25), 0 0 0 .5px rgba(12,24,30,.25);
+    font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pill .lbl { font-weight: 500; color: var(--muted); font-size: 12px; }
+  .pill.quiet { height: 20px; padding: 0 6px; gap: 0; opacity: .42; background: rgba(243,246,245,.55); box-shadow: 0 0 0 .5px rgba(12,24,30,.2); }
+
+  svg { display: block; flex: none; }
+  .mono { color: inherit; }
+
+  footer { margin-top: 36px; font-size: 13px; color: var(--muted); max-width: 640px; line-height: 1.55; }
+
+  @media (max-width: 1100px) {
+    .colheads { display: none; }
+    .grid, .option .grid { grid-template-columns: 1fr 1fr; }
+    .about { grid-column: 1 / -1; grid-row: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+    .state { grid-column: 1 / -1; padding: 10px 14px 0; border-right: 0; }
+    .r1 { border-bottom: 0; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="intro">
+    <h1>Five marks to replace the eye</h1>
+    <p>Each mark is drawn on a 16-pixel grid with straight lines and no circles, then shown at its real size in the window header, the menu bar and the collapsed pill.</p>
+    <p>The top line of each option is <strong>something waiting</strong>; the bottom line is <strong>nothing to address</strong>, the faint mark left at the screen edge. In the menu bar the marks are one colour, as macOS draws them.</p>
+  </header>
+
+  <div class="grid colheads" aria-hidden="true">
+    <div>Option</div>
+    <div>State</div>
+    <div>Window header<small>20 px</small></div>
+    <div>Menu bar, light<small>16 px</small></div>
+    <div>Menu bar, dark<small>16 px</small></div>
+    <div>Collapsed pill<small>18 px</small></div>
+  </div>
+
+  <div id="options"></div>
+
+  <footer>Colours are the prototype's own: peacock teal #1D6A72 and muted gold #B98F2F. Any of these can take the eye's blink on arrival as a short gold flash on the accent part.</footer>
+</main>
+
+<script>
+  // Each mark: a function (state, mono) -> SVG inner markup on a 16x16 grid.
+  // state: true = something waiting, false = nothing to address.
+  // mono: menu-bar template rendering, everything in currentColor.
+  const T = "#1D6A72", G = "#B98F2F";
+  const c = (mono, col) => mono ? "currentColor" : col;
+
+  const MARKS = [
+    {
+      id: "sail",
+      name: "Sail",
+      idea: "Argo the ship: a raised sail means there is work aboard; when the list is clear the sail comes down and only the hull line stays on the horizon.",
+      recommended: true,
+      why: "Ties straight to the name, reads at 16 px, and the empty state stays a thin line like the closed eye did.",
+      draw: (on, m) => on
+        ? `<path d="M8.6 1.8 L8.6 10.4 L14 10.4 Z" fill="${c(m, T)}"/>` +
+          `<path d="M7.4 4.2 L7.4 10.4 L3 10.4 Z" fill="${c(m, G)}"/>` +
+          `<path d="M1.6 11.8 H14.4 L12.4 14.2 H3.6 Z" fill="${c(m, T)}"/>`
+        : `<path d="M2 12 H14 L12.2 14 H3.8 Z" fill="none" stroke="${c(m, T)}" stroke-width="1.3" stroke-linejoin="round"/>`
+    },
+    {
+      id: "tower",
+      name: "Lookout",
+      idea: "A watchtower whose lantern lights up gold while something waits, and goes dark when there is nothing to watch for.",
+      draw: (on, m) =>
+        `<path d="M8 1.2 L11.4 4 H4.6 Z" fill="${c(m, T)}"/>` +
+        `<path d="M5.6 4.6 H10.4 V8.2 H5.6 Z" fill="${on ? c(m, G) : "none"}" stroke="${on && !m ? G : c(m, T)}" stroke-width="1.2" stroke-linejoin="round"/>` +
+        `<path d="M6.3 8.8 L5 14.8 H11 L9.7 8.8 Z" fill="${on ? c(m, T) : "none"}" stroke="${c(m, T)}" stroke-width="1.2" stroke-linejoin="round"/>`
+    },
+    {
+      id: "letter",
+      name: "Letter A",
+      idea: "A plain capital A as a peak; its crossbar is a gold bar that is there only while the list holds something.",
+      draw: (on, m) => on
+        ? `<path d="M2.6 14.6 L8 1.8 L13.4 14.6" fill="none" stroke="${c(m, T)}" stroke-width="2" stroke-linejoin="miter" stroke-linecap="square"/>` +
+          `<path d="M4.6 10.4 H11.4" stroke="${c(m, G)}" stroke-width="2"/>`
+        : `<path d="M3.2 14.2 L8 2.6 L12.8 14.2" fill="none" stroke="${c(m, T)}" stroke-width="1.3" stroke-linejoin="miter"/>`
+    },
+    {
+      id: "feather",
+      name: "Feather",
+      idea: "The Argus nod kept, made angular: one peacock feather with a diamond eyespot that is gone when the feather is bare.",
+      draw: (on, m) => on
+        ? `<path d="M8 1.2 L12.6 6.4 L8 12 L3.4 6.4 Z" fill="${m ? "currentColor" : "rgba(29,106,114,.22)"}" stroke="${c(m, T)}" stroke-width="1.2" stroke-linejoin="round" ${m ? 'fill-opacity=".35"' : ""}/>` +
+          `<path d="M8 4 L10.2 6.6 L8 9.2 L5.8 6.6 Z" fill="${c(m, G)}"/>` +
+          `<path d="M8 12 V15" stroke="${c(m, T)}" stroke-width="1.4" stroke-linecap="round"/>`
+        : `<path d="M8 2 V15" stroke="${c(m, T)}" stroke-width="1.2" stroke-linecap="round"/>` +
+          `<path d="M4.4 6.4 L8 9.6 L11.6 6.4 M5.2 3.6 L8 6.2 L10.8 3.6" fill="none" stroke="${c(m, T)}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`
+    },
+    {
+      id: "sight",
+      name: "Sightline",
+      idea: "A lookout's viewfinder: four corners frame a gold diamond while something is in sight; an empty frame means the coast is clear.",
+      draw: (on, m) => {
+        const sw = on ? 1.6 : 1.2;
+        const corners = `<path d="M2 5.4 V2 H5.4 M10.6 2 H14 V5.4 M14 10.6 V14 H10.6 M5.4 14 H2 V10.6" fill="none" stroke="${c(m, T)}" stroke-width="${sw}" stroke-linecap="square"/>`;
+        return on ? corners + `<path d="M8 4.6 L11.4 8 L8 11.4 L4.6 8 Z" fill="${c(m, G)}"/>` : corners;
+      }
+    }
+  ];
+
+  const svg = (mk, on, size, mono = false) =>
+    `<svg width="${size}" height="${size}" viewBox="0 0 16 16" aria-hidden="true">${mk.draw(on, mono)}</svg>`;
+
+  const row = (mk, on) => {
+    const r = on ? "r1" : "r2";
+    const n = 4;
+    return `
+      <div class="state ${r}">${on ? "Something waiting" : "Nothing to address"}</div>
+      <div class="cell ${r}"><div class="head">${svg(mk, on, 20)}<span class="wm">Argo</span><span class="ct">${on ? `<strong>${n}</strong> to address` : "Nothing to address"}</span></div></div>
+      <div class="cell ${r}"><div class="bar light"><span class="status">${svg(mk, on, 16, true)}${on ? n : ""}</span><span class="clock">14:32</span></div></div>
+      <div class="cell ${r}"><div class="bar dark"><span class="status">${svg(mk, on, 16, true)}${on ? n : ""}</span><span class="clock">14:32</span></div></div>
+      <div class="cell ${r}"><div class="desk">${on
+        ? `<span class="pill">${svg(mk, on, 18)}<span>${n}</span><span class="lbl">to address</span></span>`
+        : `<span class="pill quiet">${svg(mk, on, 14)}</span>`}</div></div>`;
+  };
+
+  document.getElementById("options").innerHTML = MARKS.map(mk => `
+    <section class="option${mk.recommended ? " recommended" : ""}" aria-label="${mk.name}">
+      <div class="grid">
+        <div class="about">
+          <div class="big">${svg(mk, true, 56)}</div>
+          <div>
+            <h2>${mk.name}</h2>
+            <p>${mk.idea}</p>
+            ${mk.recommended ? `<span class="badge">Recommended</span><p class="why">${mk.why}</p>` : ""}
+          </div>
+        </div>
+        ${row(mk, true)}
+        ${row(mk, false)}
+      </div>
+    </section>`).join("");
+</script>
+</body>
+</html>
