@@ -17,47 +17,10 @@ struct VectorIcon: Shape {
     }
 }
 
-private func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
 
-/// The prototype's inline SVG glyphs, path for path.
+/// The cockpit prototype's inline SVG glyphs, path for path.
 enum Glyph {
-    static let dm = VectorIcon(viewBox: CGSize(width: 16, height: 16)) { p in
-        p.move(to: pt(2.5, 3.5))
-        p.addLine(to: pt(13.5, 3.5)); p.addLine(to: pt(13.5, 10.5)); p.addLine(to: pt(7.5, 10.5))
-        p.addLine(to: pt(4, 13)); p.addLine(to: pt(4, 10.5)); p.addLine(to: pt(2.5, 10.5))
-        p.closeSubpath()
-    }
-
-    static let group = VectorIcon(viewBox: CGSize(width: 18, height: 16)) { p in
-        p.addEllipse(in: CGRect(x: 6.5 - 2.6, y: 6 - 2.6, width: 5.2, height: 5.2))
-        p.addEllipse(in: CGRect(x: 12 - 2.6, y: 6 - 2.6, width: 5.2, height: 5.2))
-        p.move(to: pt(1.8, 13.5))
-        p.addCurve(to: pt(6.5, 10.1), control1: pt(2.4, 11.3), control2: pt(4.2, 10.1))
-        p.addCurve(to: pt(11.2, 13.5), control1: pt(8.8, 10.1), control2: pt(10.6, 11.3))
-        p.move(to: pt(9.6, 10.4))
-        p.addCurve(to: pt(12, 10.1), control1: pt(10.3, 10.2), control2: pt(11.1, 10.1))
-        p.addCurve(to: pt(16.7, 13.5), control1: pt(14.3, 10.1), control2: pt(16.1, 11.3))
-    }
-
-    static let channel = VectorIcon(viewBox: CGSize(width: 16, height: 16)) { p in
-        p.addEllipse(in: CGRect(x: 8 - 2.6, y: 8 - 2.6, width: 5.2, height: 5.2))
-        p.move(to: pt(10.6, 8))
-        p.addLine(to: pt(10.6, 9.2))
-        p.addCurve(to: pt(12.6, 10.6), control1: pt(10.6, 10.4), control2: pt(11.6, 11.1))
-        p.addCurve(to: pt(14, 8), control1: pt(13.6, 10.1), control2: pt(14, 9))
-        // SVG "A6 6 0 1 0 10.4 13.5": the long way round, counter-clockwise on screen.
-        p.addArc(center: pt(8, 8), radius: 6, startAngle: .degrees(0),
-                 endAngle: .radians(atan2(5.5, 2.4)), clockwise: true)
-    }
-
-    static let thread = VectorIcon(viewBox: CGSize(width: 16, height: 16)) { p in
-        p.move(to: pt(3, 3))
-        p.addLine(to: pt(3, 7.5))
-        p.addCurve(to: pt(6.5, 11), control1: pt(3, 9.5), control2: pt(4.5, 11))
-        p.addLine(to: pt(13, 11))
-        p.move(to: pt(10, 8)); p.addLine(to: pt(13, 11)); p.addLine(to: pt(10, 14))
-    }
-
     static let check = VectorIcon(viewBox: CGSize(width: 12, height: 12)) { p in
         p.move(to: pt(2.5, 6.3)); p.addLine(to: pt(4.8, 8.5)); p.addLine(to: pt(9.5, 3.5))
     }
@@ -69,26 +32,14 @@ enum Glyph {
         p.move(to: pt(9.5, 2.5)); p.addLine(to: pt(5.5, 6.5))
     }
 
-    static let collapse = VectorIcon(viewBox: CGSize(width: 14, height: 14)) { p in
-        p.move(to: pt(3, 7)); p.addLine(to: pt(11, 7))
+    static let collapse = VectorIcon(viewBox: CGSize(width: 12, height: 12)) { p in
+        p.move(to: pt(2.5, 6)); p.addLine(to: pt(9.5, 6))
     }
 
-    /// Order toggle: a short and a long bar with an arrow, in the same stroke language.
-    static let order = VectorIcon(viewBox: CGSize(width: 14, height: 14)) { p in
-        p.move(to: pt(4, 2.5)); p.addLine(to: pt(4, 11.5))
-        p.move(to: pt(1.8, 9.3)); p.addLine(to: pt(4, 11.5)); p.addLine(to: pt(6.2, 9.3))
-        p.move(to: pt(8, 3.5)); p.addLine(to: pt(12.5, 3.5))
-        p.move(to: pt(8, 7)); p.addLine(to: pt(11, 7))
-        p.move(to: pt(8, 10.5)); p.addLine(to: pt(9.5, 10.5))
-    }
-
-    static func kind(_ kind: ItemKind) -> VectorIcon {
-        switch kind {
-        case .dm: dm
-        case .groupDM: group
-        case .channelMention: channel
-        case .threadMention: thread
-        }
+    /// "1 new below" arrow.
+    static let arrowDown = VectorIcon(viewBox: CGSize(width: 10, height: 10)) { p in
+        p.move(to: pt(5, 1.5)); p.addLine(to: pt(5, 8.5))
+        p.move(to: pt(2, 5.5)); p.addLine(to: pt(5, 8.5)); p.addLine(to: pt(8, 5.5))
     }
 }
 
@@ -101,16 +52,16 @@ enum SightlineGeometry {
         p.move(to: pt(5.4, 14)); p.addLine(to: pt(2, 14)); p.addLine(to: pt(2, 10.6))
     }
     static let diamond = VectorIcon(viewBox: CGSize(width: 16, height: 16)) { p in
-        p.move(to: pt(8, 4.6)); p.addLine(to: pt(11.4, 8)); p.addLine(to: pt(8, 11.4))
-        p.addLine(to: pt(4.6, 8)); p.closeSubpath()
+        p.move(to: pt(8, 4.8)); p.addLine(to: pt(11.2, 8)); p.addLine(to: pt(8, 11.2))
+        p.addLine(to: pt(4.8, 8)); p.closeSubpath()
     }
 }
 
-/// Four viewfinder corners; a gold diamond inside while something waits.
+/// Four viewfinder corners; a diamond inside while something waits.
 /// Bumping `sightToken` plays the arrival: the frame closes in once, the diamond fades in.
 struct Sightline: View {
     let on: Bool
-    var size: CGFloat = 20
+    var size: CGFloat = 18
     var sightToken: Int = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -123,12 +74,12 @@ struct Sightline: View {
         let unit = size / 16
         ZStack {
             SightlineGeometry.corners
-                .stroke(Theme.peacock, style: StrokeStyle(lineWidth: (on ? 1.6 : 1.2) * unit, lineCap: .square))
+                .stroke(Theme.ink2, style: StrokeStyle(lineWidth: (on ? 1.6 : 1.3) * unit, lineCap: .square))
                 .scaleEffect(frameScale)
                 .opacity(frameOpacity)
             if on {
                 SightlineGeometry.diamond
-                    .fill(Theme.gold)
+                    .fill(Theme.ink)
                     .scaleEffect(diamondScale)
                     .opacity(diamondOpacity)
             }
@@ -143,8 +94,8 @@ struct Sightline: View {
         var t = Transaction()
         t.disablesAnimations = true
         withTransaction(t) {
-            frameScale = 1.18; frameOpacity = 0.5
-            diamondScale = 0.6; diamondOpacity = 0
+            frameScale = 1.2; frameOpacity = 0.4
+            diamondScale = 0.5; diamondOpacity = 0
         }
         DispatchQueue.main.async {
             withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 1.1)) {

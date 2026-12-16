@@ -1,31 +1,48 @@
 import AppKit
+import ArgoCore
 import SwiftUI
 
-/// Colours and type from prototype/index.html (:root variables).
+/// Colours and type from prototype/cockpit.html (:root variables): the user's Slack sidebar green,
+/// Slack's cyan badge, and three type colours tuned to read on the green. One theme only.
 enum Theme {
-    static let ink = Color(hex: 0x1C2A31)
-    static let muted = Color(hex: 0x5C6B71)
-    static let faint = Color(hex: 0x8C999E)
-    static let body = Color(hex: 0x2E3D44)
-    static let surface = Color(hex: 0xF3F6F5)
-    static let line = Color(hex: 0x1C2A31).opacity(0.10)
-    static let peacock = Color(hex: 0x1D6A72)
-    static let peacockDeep = Color(hex: 0x17575E)
-    static let peacockSoft = Color(hex: 0x1D6A72).opacity(0.10)
-    static let gold = Color(hex: 0xB98F2F)
-    static let goldSoft = Color(hex: 0xB98F2F).opacity(0.14)
-    static let hoverFill = Color(hex: 0x1C2A31).opacity(0.07)
+    static let panel = Color(hex: 0x2E654F)
+    static let panel2 = Color(hex: 0x285A46)
+    static let rule = Color(hex: 0x3E735E)
+    static let ruleStrong = Color(hex: 0x568B78)
+    static let tile = Color(hex: 0x568B78)
+    static let ink = Color.white
+    static let ink2 = Color(hex: 0xE1EDE7)
+    static let ink3 = Color(hex: 0xCFE1D8)
+    static let hover = Color(hex: 0x346B55)
+    static let typeDM = Color(hex: 0x6CC4F0)
+    static let typeCH = Color(hex: 0xF0E442)
+    static let typeTH = Color(hex: 0xF29A2E)
+    static let chipInk = Color(hex: 0x0F2A20)
+    static let badge = Color(hex: 0x8FD5DB)
+    static let badgeInk = Color(hex: 0x15353F)
+    static let ok = Color(hex: 0x5BE38F)
+    static let bad = Color(hex: 0xFF6B60)
+    /// `color-mix(in srgb, --bad 13%, --panel)`.
+    static let bannerBad = Color(hex: 0x496651)
+    static let shadowColor = Color(hex: 0x04140E)
+    static let edge = Color(hex: 0x041810).opacity(0.55)
 
-    static let width: CGFloat = 336
+    static let width: CGFloat = 372
+    static let radius: CGFloat = 10
 
-    static func serif(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
-        .system(size: size, weight: weight, design: .serif)
-    }
     static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight)
     }
-    static func mono(_ size: CGFloat) -> Font {
-        .system(size: size, design: .monospaced)
+    static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: .monospaced)
+    }
+
+    static func color(_ kind: DisplayKind) -> Color {
+        switch kind {
+        case .dm: typeDM
+        case .channel: typeCH
+        case .thread: typeTH
+        }
     }
 }
 
@@ -51,76 +68,113 @@ extension EnvironmentValues {
     }
 }
 
-/// Frosted glass behind the window, tinted with the prototype's surface colour.
-struct Frost<S: InsettableShape>: View {
-    let shape: S
-    let tint: Double
-    @Environment(\.offscreen) private var offscreen
-
-    var body: some View {
-        ZStack {
-            if !offscreen { VisualEffect().clipShape(shape) }
-            shape.fill(Theme.surface.opacity(offscreen ? max(tint, 0.94) : tint))
-        }
-    }
-}
-
-private struct VisualEffect: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .popover
-        v.blendingMode = .behindWindow
-        v.state = .active
-        return v
-    }
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
-}
-
-/// Small borderless button with the prototype's hover fill (`.icon-btn`, `.act`).
-struct HoverButtonStyle: ButtonStyle {
-    var radius: CGFloat = 7
-    var hoverFill: Color = Theme.hoverFill
-
+/// `.btn`: outlined button on the green (Sign in, Undo).
+struct OutlineButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HoverBody(configuration: configuration, radius: radius, hoverFill: hoverFill)
+        StyleBody(configuration: configuration)
     }
 
-    private struct HoverBody: View {
-        let configuration: Configuration
-        let radius: CGFloat
-        let hoverFill: Color
-        @ViewState private var hovering = false
-
-        var body: some View {
-            configuration.label
-                .background(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(hovering || configuration.isPressed ? hoverFill : .clear))
-                .contentShape(Rectangle())
-                .onHover { hovering = $0 }
-        }
-    }
-}
-
-/// Filled peacock button (`.toast .undo`).
-struct FilledButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        FilledBody(configuration: configuration)
-    }
-
-    private struct FilledBody: View {
+    private struct StyleBody: View {
         let configuration: Configuration
         @ViewState private var hovering = false
 
         var body: some View {
+            let lit = hovering || configuration.isPressed
             configuration.label
                 .font(Theme.ui(12, .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
                 .padding(.horizontal, 10)
                 .frame(height: 24)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(hovering || configuration.isPressed ? Theme.peacockDeep : Theme.peacock))
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(lit ? Theme.tile : Theme.panel))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(lit ? Theme.tile : Theme.ruleStrong, lineWidth: 1))
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }
         }
+    }
+}
+
+/// `.icon-btn`: borderless 24 pt button that lights up with the Slack tile colour.
+struct TileButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        StyleBody(configuration: configuration)
+    }
+
+    private struct StyleBody: View {
+        let configuration: Configuration
+        @ViewState private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(hovering ? Theme.ink : Theme.ink2)
+                .frame(width: 24, height: 24)
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(hovering || configuration.isPressed ? Theme.tile : .clear))
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+/// `.act`: the 26 pt outlined row actions. `done` inverts to white on hover.
+struct RowActionStyle: ButtonStyle {
+    var done = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        StyleBody(configuration: configuration, done: done)
+    }
+
+    private struct StyleBody: View {
+        let configuration: Configuration
+        let done: Bool
+        @ViewState private var hovering = false
+
+        var body: some View {
+            let lit = hovering || configuration.isPressed
+            let fill: Color = lit ? (done ? Theme.ink : Theme.tile) : .clear
+            let border: Color = lit ? (done ? Theme.ink : Theme.tile) : Theme.ruleStrong
+            let ink: Color = lit ? (done ? Theme.panel : Theme.ink) : (done ? Theme.ink : Theme.ink2)
+            configuration.label
+                .foregroundStyle(ink)
+                .frame(width: 26, height: 26)
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(fill))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(border, lineWidth: 1))
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+/// Slack's round cyan badge with a dark number (`.badge`).
+struct CountBadge: View {
+    let count: Int
+    var size: CGFloat = 11.5
+    var height: CGFloat = 18
+
+    var body: some View {
+        Text("\(count)")
+            .font(Theme.ui(size, .bold))
+            .monospacedDigit()
+            .foregroundStyle(Theme.badgeInk)
+            .padding(.horizontal, 5)
+            .frame(minWidth: height, minHeight: height)
+            .background(Capsule().fill(Theme.badge))
+    }
+}
+
+/// The status lamp: a 7 pt square with a soft ring (`.lamp`).
+struct Lamp: View {
+    let ok: Bool
+    var ring = true
+
+    var body: some View {
+        let c = ok ? Theme.ok : Theme.bad
+        RoundedRectangle(cornerRadius: 1, style: .continuous)
+            .fill(c)
+            .frame(width: 7, height: 7)
+            .background {
+                if ring { RoundedRectangle(cornerRadius: 2).fill(c.opacity(ok ? 0.25 : 0.3)).padding(-2) }
+            }
     }
 }

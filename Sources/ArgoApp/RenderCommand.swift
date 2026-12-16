@@ -3,54 +3,68 @@ import ArgoCore
 import SwiftUI
 
 /// Debug: `Argo --render-png <dir>` draws the main states offscreen to PNG files and exits.
-/// Lets an agent check layout without screen capture. Hover and live blur are not rendered.
+/// Lets an agent check layout without screen capture. Live hover is not rendered (the quiet
+/// mark's hover state is drawn on purpose in `quiet-hover`).
 @MainActor
 enum RenderCommand {
     static func run(into dir: String) {
         let url = URL(fileURLWithPath: dir, isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        var count = 0
+        func out(_ model: AppModel, _ name: String, hover: Bool = false) {
+            if render(model, name, hover: hover, into: url) { count += 1 }
+        }
 
-        let few = AppModel(source: FakeSource(scenario: .few, arrivalsEvery: 3600))
-        render(few, "few", into: url)
+        out(AppModel(source: FakeSource(scenario: .few, arrivalsEvery: 3600)), "few")
 
         let busy = AppModel(source: FakeSource(scenario: .busy, arrivalsEvery: 3600))
-        busy.maxListHeight = 560
-        if let last = busy.items.last?.id {
-            busy.debugSet(fresh: [last], unseen: [last])
+        if let last = busy.rows.last?.id {
+            busy.debugSet(fresh: [last: .arriving], unseen: [last])
         }
-        render(busy, "busy", into: url)
+        out(busy, "busy")
 
         let toast = AppModel(source: FakeSource(scenario: .few, arrivalsEvery: 3600))
         toast.debugSet(toast: "Marked addressed: Maya Okafor")
-        if let first = toast.items.first?.id { toast.debugSet(fresh: [first]) }
-        render(toast, "toast-fresh", into: url)
+        if let id = toast.rows.first(where: { $0.isGroup })?.id { toast.debugSet(fresh: [id: .updated]) }
+        out(toast, "toast-fresh")
 
-        let out = AppModel(source: FakeSource(scenario: .signedout))
-        out.expand()
-        render(out, "signedout", into: url)
+        let signedOut = AppModel(source: FakeSource(scenario: .signedout))
+        signedOut.debugSet(lastCheck: Date().addingTimeInterval(-34 * 60))
+        out(signedOut, "signedout")
 
         let pill = AppModel(source: FakeSource(scenario: .few, arrivalsEvery: 3600))
-        pill.debugSet(fresh: [], collapsed: true)
-        render(pill, "pill", into: url)
+        pill.debugSet(fresh: [:], collapsed: true)
+        out(pill, "pill")
 
-        let quiet = AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600))
-        render(quiet, "quiet", into: url)
+        let pillOut = AppModel(source: FakeSource(scenario: .signedout))
+        pillOut.debugSet(fresh: [:], collapsed: true)
+        out(pillOut, "pill-signedout")
 
-        print("rendered 6 PNGs to \(url.path)")
+        out(AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600)), "quiet")
+        out(AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600)), "quiet-hover", hover: true)
+
+        let empty = AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600))
+        empty.expand()
+        out(empty, "empty")
+
+        print("rendered \(count) PNGs to \(url.path)")
     }
 
-    private static func render(_ model: AppModel, _ name: String, into dir: URL) {
-        let view = ArgoRoot(model: model)
+    private static func render(_ model: AppModel, _ name: String, hover: Bool, into dir: URL) -> Bool {
+        let root: AnyView = hover ? AnyView(PillView(model: model, previewHover: true).fixedSize()) : AnyView(ArgoRoot(model: model))
+        let view = root
             .frame(width: Theme.width + 40, alignment: .topTrailing)
             .padding(20)
-            .background(LinearGradient(colors: [Color(hex: 0x4F6C71), Color(hex: 0x33505A)],
+            .background(LinearGradient(colors: [Color(hex: 0x6F8790), Color(hex: 0x47606A), Color(hex: 0x2E434C)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing))
             .environment(\.offscreen, true)
-            .environment(\.colorScheme, .light)
+            .environment(\.colorScheme, .dark)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
-        guard let cg = renderer.cgImage else { print("render failed: \(name)"); return }
+        guard let cg = renderer.cgImage else { print("render failed: \(name)"); return false }
         let rep = NSBitmapImageRep(cgImage: cg)
-        try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("\(name).png"))
+        guard (try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("\(name).png"))) != nil
+        else { return false }
+        return true
     }
 }

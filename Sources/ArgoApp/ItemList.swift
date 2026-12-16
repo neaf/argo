@@ -2,8 +2,8 @@ import ArgoCore
 import SwiftUI
 
 private struct RowFrames: PreferenceKey {
-    static let defaultValue: [Item.ID: CGRect] = [:]
-    static func reduce(value: inout [Item.ID: CGRect], nextValue: () -> [Item.ID: CGRect]) {
+    static let defaultValue: [DisplayRow.ID: CGRect] = [:]
+    static func reduce(value: inout [DisplayRow.ID: CGRect], nextValue: () -> [DisplayRow.ID: CGRect]) {
         value.merge(nextValue()) { $1 }
     }
 }
@@ -13,13 +13,12 @@ private struct ContentHeight: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-/// The scrolling list of items, with keyboard focus and the "1 new below" line.
+/// The scrolling list of rows, with the "1 new below" line. No selection: actions are buttons.
 struct ItemList: View {
     let model: AppModel
 
     @Environment(\.offscreen) private var offscreen
-    @FocusState private var focus: Item.ID?
-    @ViewState private var frames: [Item.ID: CGRect] = [:]
+    @ViewState private var frames: [DisplayRow.ID: CGRect] = [:]
     @ViewState private var contentHeight: CGFloat = 0
 
     private var viewport: CGFloat { min(contentHeight, model.maxListHeight) }
@@ -39,7 +38,7 @@ struct ItemList: View {
                     let below = outOfView(below: true)
                     if let first = below.first {
                         NewLine(count: below.count, below: true) { scroll(proxy, to: first, anchor: .bottom) }
-                            .padding(.bottom, 6)
+                            .padding(.bottom, 8)
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                 }
@@ -47,7 +46,7 @@ struct ItemList: View {
                     let above = outOfView(below: false)
                     if let first = above.first {
                         NewLine(count: above.count, below: false) { scroll(proxy, to: first, anchor: .top) }
-                            .padding(.top, 6)
+                            .padding(.top, 8)
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                 }
@@ -67,23 +66,17 @@ struct ItemList: View {
 
     private var rows: some View {
         VStack(spacing: 0) {
-            ForEach(model.items) { item in
-                ItemRow(item: item, now: model.now, fresh: model.fresh.contains(item.id),
-                        isLast: item.id == model.items.last?.id, isFocused: focus == item.id,
-                        onOpen: { model.open(item) },
-                        onDone: { address(item.id) })
-                    .id(item.id)
-                    .focusable()
-                    .focused($focus, equals: item.id)
-                    .focusEffectDisabled()
-                    .onKeyPress(keys: [.return, .delete, .deleteForward, "e", .upArrow, .downArrow]) { press in
-                        handle(press.key, on: item.id)
-                    }
+            ForEach(model.rows) { row in
+                ItemRow(row: row, model: model, fresh: model.fresh[row.id],
+                        isLast: row.id == model.rows.last?.id,
+                        onOpen: { model.open(row) },
+                        onDone: { model.markAddressed(row.id) })
+                    .id(row.id)
                     .background(GeometryReader { g in
-                        Color.clear.preference(key: RowFrames.self, value: [item.id: g.frame(in: .named("list"))])
+                        Color.clear.preference(key: RowFrames.self, value: [row.id: g.frame(in: .named("list"))])
                     })
                     .transition(.asymmetric(
-                        insertion: .opacity.combined(with: .offset(y: -6)),
+                        insertion: .opacity.combined(with: .offset(y: -4)),
                         removal: .opacity))
             }
         }
@@ -92,46 +85,11 @@ struct ItemList: View {
         })
     }
 
-    private func handle(_ key: KeyEquivalent, on id: Item.ID) -> KeyPress.Result {
-        switch key {
-        case .return:
-            if let item = model.items.first(where: { $0.id == id }) { model.open(item) }
-        case .delete, .deleteForward, "e":
-            address(id)
-        case .upArrow:
-            move(from: id, by: -1)
-        case .downArrow:
-            move(from: id, by: 1)
-        default:
-            return .ignored
-        }
-        return .handled
-    }
-
-    private func move(from id: Item.ID, by step: Int) {
-        guard let i = model.items.firstIndex(where: { $0.id == id }) else { return }
-        let j = i + step
-        if model.items.indices.contains(j) { focus = model.items[j].id }
-    }
-
-    /// Mark addressed and keep keyboard focus in the list (next item, else previous).
-    private func address(_ id: Item.ID) {
-        let hadFocus = focus == id
-        if hadFocus, let i = model.items.firstIndex(where: { $0.id == id }) {
-            let next = model.items.indices.contains(i + 1) ? model.items[i + 1].id
-                : (i > 0 ? model.items[i - 1].id : nil)
-            model.markAddressed(id)
-            focus = next
-        } else {
-            model.markAddressed(id)
-        }
-    }
-
-    private func outOfView(below: Bool) -> [Item.ID] {
+    private func outOfView(below: Bool) -> [DisplayRow.ID] {
         guard viewport > 0 else { return [] }
         return model.unseen.filter { id in
             guard let f = frames[id] else { return false }
-            return below ? f.midY > viewport : f.midY < 0
+            return below ? f.minY > viewport - 12 : f.maxY < 12
         }
     }
 
@@ -139,42 +97,40 @@ struct ItemList: View {
         guard viewport > 0 else { return }
         let seen = model.unseen.filter { id in
             guard let f = frames[id] else { return false }
-            return f.midY >= 0 && f.midY <= viewport
+            return f.minY <= viewport - 12 && f.maxY >= 12
         }
         if !seen.isEmpty { model.markSeen(seen) }
     }
 
-    private func scroll(_ proxy: ScrollViewProxy, to id: Item.ID, anchor: UnitPoint) {
+    private func scroll(_ proxy: ScrollViewProxy, to id: DisplayRow.ID, anchor: UnitPoint) {
         withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(id, anchor: anchor) }
     }
 }
 
-/// "1 new below": a small floating line at the list's edge; click scrolls to the item.
+/// "1 new below": Slack's cyan badge floating at the list's edge; click scrolls to the row.
 private struct NewLine: View {
     let count: Int
     let below: Bool
     let action: () -> Void
-    @ViewState private var hovering = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                SightlineGeometry.diamond
-                    .fill(Theme.gold)
+                Glyph.arrowDown
+                    .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                     .frame(width: 10, height: 10)
+                    .rotationEffect(.degrees(below ? 0 : 180))
                 Text("\(count) new \(below ? "below" : "above")")
-                    .font(Theme.ui(11.5, .semibold))
-                    .foregroundStyle(hovering ? Theme.peacockDeep : Theme.peacock)
+                    .font(Theme.ui(11.5, .bold))
             }
-            .padding(.horizontal, 10)
-            .frame(height: 22)
-            .background(Capsule().fill(Theme.surface))
-            .overlay(Capsule().strokeBorder(Color(hex: 0x0C181E).opacity(0.14), lineWidth: 0.5))
-            .shadow(color: Color(hex: 0x0C181E).opacity(0.14), radius: 4, y: 1.5)
+            .foregroundStyle(Theme.badgeInk)
+            .padding(.horizontal, 11)
+            .frame(height: 24)
+            .background(Capsule().fill(Theme.badge))
+            .shadow(color: Theme.shadowColor.opacity(0.4), radius: 7, y: 4)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
         .help(below ? "Scroll down to the new message" : "Scroll up to the new message")
     }
 }

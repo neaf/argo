@@ -63,13 +63,12 @@ enum SlackText {
             }
             if m.range(at: 1).location != NSNotFound {
                 var a = AttributedString(ns.substring(with: m.range(at: 1)))
-                a.font = Theme.mono(12)
-                a.backgroundColor = Theme.ink.opacity(0.06)
+                a.font = Theme.mono(11.5)
+                a.backgroundColor = Theme.panel2
                 out += a
             } else {
                 var a = AttributedString(ns.substring(with: m.range(at: 2)))
-                a.foregroundColor = Theme.peacock
-                a.font = Theme.ui(13, .semibold)
+                a.font = Theme.ui(12.5, .bold)
                 out += a
             }
             cursor = m.range.location + m.range.length
@@ -96,15 +95,33 @@ enum SlackText {
     }
 }
 
-/// Labels for an item: its kind, where it was said, and when.
-enum ItemLabels {
-    static func kindName(_ kind: ItemKind) -> String {
+/// Labels for a row: its type, who, where it was said, and when (prototype `rowHTML`).
+enum RowLabels {
+    static func code(_ kind: DisplayKind) -> String {
+        switch kind {
+        case .dm: "DM"
+        case .channel: "CH"
+        case .thread: "TH"
+        }
+    }
+
+    static func kindName(_ kind: DisplayKind) -> String {
         switch kind {
         case .dm: "Direct message"
-        case .groupDM: "Group DM"
-        case .channelMention: "Mention in channel"
-        case .threadMention: "Mention in thread"
+        case .channel: "Mention in channel"
+        case .thread: "Mention in thread"
         }
+    }
+
+    static func firstName(_ name: String) -> String {
+        name.split(separator: " ").first.map(String.init) ?? name
+    }
+
+    /// The person, or a group DM's members by first name.
+    static func name(_ row: DisplayRow) -> String {
+        let members = row.last.participants
+        if row.isGroup, !members.isEmpty { return members.map(firstName).joined(separator: ", ") }
+        return row.last.authorName
     }
 
     static func channel(_ item: Item) -> String {
@@ -112,61 +129,42 @@ enum ItemLabels {
         return name.hasPrefix("#") ? name : "#" + name
     }
 
-    static func whereText(_ item: Item) -> AttributedString {
-        func plain(_ s: String) -> AttributedString { AttributedString(s) }
-        func ch(_ s: String) -> AttributedString {
-            var a = AttributedString(s)
-            a.foregroundColor = Theme.ink
-            a.font = Theme.ui(11.5, .medium)
-            return a
-        }
-        switch item.kind {
-        case .dm:
-            return plain("Direct message")
-        case .groupDM:
-            let names = item.participants.map { $0.split(separator: " ").first.map(String.init) ?? $0 }
-            return names.isEmpty ? plain("Group DM") : plain("Group DM with \(names.joined(separator: ", ")) and you")
-        case .channelMention:
-            return plain("Mentioned you in ") + ch(channel(item))
-        case .threadMention:
-            return plain("Thread in ") + ch(channel(item))
-        }
+    /// Initials for the photo fallback.
+    static func initials(_ name: String) -> String {
+        String(name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first))
     }
 
-    static func relative(_ date: Date, now: Date) -> String {
-        let mins = Int(now.timeIntervalSince(date) / 60)
-        if mins < 1 { return "now" }
-        if mins < 60 { return "\(mins)m" }
-        if mins < 24 * 60 { return "\(mins / 60)h" }
-        if mins < 48 * 60 { return "Yesterday" }
-        return "\(mins / 1440)d"
+    /// Waiting time: `now`, `14m`, `1h 12m`, `1d 0h`.
+    static func age(_ date: Date, now: Date) -> String {
+        let m = max(0, Int(now.timeIntervalSince(date) / 60))
+        if m < 1 { return "now" }
+        if m < 60 { return "\(m)m" }
+        if m < 1440 { return "\(m / 60)h " + String(format: "%02dm", m % 60) }
+        return "\(m / 1440)d \((m % 1440) / 60)h"
     }
 
-    static func clock(_ date: Date) -> String {
-        date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+    /// `14:26`, or `Tue 14:26` before today.
+    static func clock(_ date: Date, now: Date) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let hm = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+        if Calendar.current.isDate(date, inSameDayAs: now) { return hm }
+        return date.formatted(.dateTime.weekday(.abbreviated)) + " " + hm
+    }
+
+    /// `14:32:05` for the status strip.
+    static func seconds(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute, .second], from: date)
+        return String(format: "%02d:%02d:%02d", c.hour ?? 0, c.minute ?? 0, c.second ?? 0)
     }
 }
 
-/// Opening an item in Slack. Kept in one place: the slack:// deep link needs the team id (T…),
-/// and nothing Argo already fetches carries it (the permalink host is the workspace domain,
-/// `cid` is the channel; the profile has only the organisation name). So this opens the https
-/// permalink (Slack's web page then hands over to the desktop app).
+/// Opening a row in Slack: the desktop app on the message when it is installed and the team id
+/// is known (`SlackLinks`), else the https permalink.
 enum SlackLink {
-    static func url(for item: Item, teamId: String? = nil) -> URL? {
-        if let teamId, var c = URLComponents(string: "slack://channel") {
-            c.queryItems = [
-                URLQueryItem(name: "team", value: teamId),
-                URLQueryItem(name: "id", value: item.channelId),
-                URLQueryItem(name: "message", value: item.ts),
-            ]
-            if let u = c.url { return u }
-        }
-        return item.permalink
-    }
-
     @MainActor @discardableResult
-    static func open(_ item: Item) -> Bool {
-        guard let url = url(for: item) else { return false }
+    static func open(_ item: Item, teamId: String?) -> Bool {
+        let installed = URL(string: "slack://open").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) } != nil
+        guard let url = SlackLinks.url(for: item, teamId: teamId, slackAppInstalled: installed) else { return false }
         return NSWorkspace.shared.open(url)
     }
 }

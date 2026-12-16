@@ -23,131 +23,97 @@ struct ArgoRoot: View {
 
 struct ArgoWindow: View {
     let model: AppModel
-    private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+    private let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
 
     var body: some View {
         VStack(spacing: 0) {
             Header(model: model)
-            Theme.line.frame(height: 1)
             if !model.statusOK {
-                StatusLine(model: model)
-                Theme.line.frame(height: 1)
+                Banner(model: model)
             }
-            if model.items.isEmpty {
-                EmptyNote(signedOut: model.canSignIn)
+            if model.rows.isEmpty {
+                EmptyNote(signedOut: model.canSignIn && !model.statusOK)
             } else {
                 ItemList(model: model)
             }
             if let toast = model.toast {
-                VStack(spacing: 0) {
-                    Theme.line.frame(height: 1)
-                    ToastBar(toast: toast, undo: model.undo)
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                ToastBar(toast: toast, undo: model.undo)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            Readout(model: model)
         }
         .frame(width: Theme.width)
-        .background(Frost(shape: shape, tint: 0.86))
+        .foregroundStyle(Theme.ink)
+        .background(shape.fill(Theme.panel))
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Color(hex: 0x0C181E).opacity(0.28), lineWidth: 0.5))
-        .scaleEffect(model.shrinking ? 0.92 : 1, anchor: .topTrailing)
+        .overlay(shape.strokeBorder(Theme.edge, lineWidth: 1))
+        .scaleEffect(model.shrinking ? 0.94 : 1, anchor: .topTrailing)
         .opacity(model.shrinking ? 0 : 1)
     }
 }
 
+/// Horizontal rule between bands (`--rule`).
+struct Rule: View {
+    var body: some View { Theme.rule.frame(height: 1) }
+}
+
+/// Mark and name only; the list below is the whole story (R18: no count).
 private struct Header: View {
     let model: AppModel
 
     var body: some View {
-        let n = model.items.count
-        HStack(spacing: 9) {
-            Sightline(on: n > 0, size: 20, sightToken: model.sightToken)
+        HStack(spacing: 8) {
+            Sightline(on: !model.rows.isEmpty, size: 18, sightToken: model.sightToken)
             Text("Argo")
-                .font(Theme.serif(16))
-                .kerning(0.16)
-                .foregroundStyle(Theme.ink)
-            Group {
-                if n > 0 {
-                    Text("\(Text("\(n)").foregroundStyle(Theme.ink).fontWeight(.semibold)) to address")
-                } else {
-                    Text("Nothing to address")
-                }
-            }
-            .font(Theme.ui(12.5))
-            .monospacedDigit()
-            .foregroundStyle(Theme.muted)
+                .font(Theme.ui(13, .bold))
+                .kerning(0.26)
             Spacer(minLength: 0)
-            IconButton(icon: Glyph.order,
-                       help: model.order == .oldestFirst
-                           ? "Oldest first. Click to show newest first."
-                           : "Newest first. Click to show oldest first.",
-                       flipped: model.order == .newestFirst,
-                       action: model.toggleOrder)
-            IconButton(icon: Glyph.collapse, help: "Collapse", action: model.collapse)
+            Button(action: model.collapse) {
+                Glyph.collapse
+                    .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                    .frame(width: 12, height: 12)
+            }
+            .buttonStyle(TileButtonStyle())
+            .help("Collapse")
+            .accessibilityLabel("Collapse to count")
         }
-        .padding(EdgeInsets(top: 10, leading: 13, bottom: 9, trailing: 10))
+        .padding(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 8))
+        .background(Theme.panel2)
+        .overlay(alignment: .bottom) { Rule() }
     }
 }
 
-private struct IconButton: View {
-    let icon: VectorIcon
-    let help: String
-    var flipped = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            IconLabel(icon: icon, flipped: flipped)
-        }
-        .buttonStyle(HoverButtonStyle(radius: 7))
-        .help(help)
-        .accessibilityLabel(help)
-    }
-
-    private struct IconLabel: View {
-        let icon: VectorIcon
-        let flipped: Bool
-        @ViewState private var hovering = false
-
-        var body: some View {
-            icon.stroke(hovering ? Theme.ink : Theme.muted,
-                        style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-                .frame(width: 14, height: 14)
-                .scaleEffect(x: 1, y: flipped ? -1 : 1)
-                .frame(width: 26, height: 26)
-                .onHover { hovering = $0 }
-        }
-    }
-}
-
-/// Shown under the header when Argo cannot see Slack.
-private struct StatusLine: View {
+/// Shown under the header when Argo cannot see Slack: red lamp, what happened, Sign in.
+private struct Banner: View {
     let model: AppModel
 
     var body: some View {
-        HStack(spacing: 8) {
-            SightlineGeometry.diamond
-                .fill(Theme.gold)
-                .frame(width: 10, height: 10)
-            Text(message)
+        HStack(spacing: 9) {
+            Lamp(ok: false, ring: false)
+            message
                 .font(Theme.ui(12))
-                .foregroundStyle(Theme.ink)
-                .lineLimit(2)
+                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if model.canSignIn {
                 Button("Sign in", action: model.signIn)
-                    .buttonStyle(FilledButtonStyle())
+                    .buttonStyle(OutlineButtonStyle())
             }
         }
-        .padding(EdgeInsets(top: 8, leading: 13, bottom: 8, trailing: 10))
-        .frame(minHeight: 40)
-        .background(Color.white.opacity(0.45))
+        .padding(EdgeInsets(top: 9, leading: 12, bottom: 9, trailing: 10))
+        .background(Theme.bannerBad)
+        .overlay(alignment: .bottom) { Rule() }
     }
 
-    private var message: String {
-        if model.isSignedOut { return "Not signed in to Slack" }
-        return model.errorText ?? "Can't check Slack"  // LiveSource words its errors in full
+    private var message: Text {
+        let rest = model.rows.isEmpty ? "" : " The list below is from the last check."
+        if model.isSignedOut {
+            return Text("Signed out of Slack.").fontWeight(.bold)
+                + Text(rest).foregroundStyle(Theme.ink2)
+        }
+        // LiveSource words its errors in full.
+        return Text(model.errorText ?? "Can't check Slack.").fontWeight(.bold)
+            + Text(rest).foregroundStyle(Theme.ink2)
     }
 }
 
@@ -157,21 +123,21 @@ private struct EmptyNote: View {
     var body: some View {
         VStack(spacing: 2) {
             Text(signedOut ? "Not watching yet" : "Nothing to address")
-                .font(Theme.serif(15))
-                .foregroundStyle(Theme.ink)
-            Text(signedOut ? "Sign in to Slack and new mentions and direct messages will show up here."
-                           : "New mentions and direct messages will show up here.")
-                .font(Theme.ui(13))
-                .foregroundStyle(Theme.muted)
+                .font(Theme.ui(13, .bold))
+            Text(signedOut ? "Sign in to Slack and mentions and direct messages to you show up here."
+                           : "Mentions and direct messages to you show up here.")
+                .font(Theme.ui(12.5))
+                .foregroundStyle(Theme.ink2)
                 .lineSpacing(3)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(EdgeInsets(top: 26, leading: 20, bottom: 28, trailing: 20))
+        .padding(EdgeInsets(top: 22, leading: 16, bottom: 24, trailing: 16))
         .frame(maxWidth: .infinity)
     }
 }
 
+/// Undo toast above the status strip.
 private struct ToastBar: View {
     let toast: AppModel.Toast
     let undo: () -> Void
@@ -179,64 +145,124 @@ private struct ToastBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(toast.message)
-                .font(Theme.ui(12.5))
-                .foregroundStyle(Theme.ink)
+                .font(Theme.ui(12))
                 .lineLimit(1)
+                .truncationMode(.tail)
             Spacer(minLength: 0)
             if toast.canUndo {
-                Button("Undo", action: undo)
-                    .buttonStyle(FilledButtonStyle())
-                    .help("Undo (⌘Z)")
+                Button(action: undo) {
+                    HStack(spacing: 4) {
+                        Text("Undo")
+                        Text("⌘Z").font(Theme.mono(10.5, .medium)).foregroundStyle(Theme.ink3)
+                    }
+                }
+                .buttonStyle(OutlineButtonStyle())
+                .help("Undo (⌘Z)")
             }
         }
-        .padding(EdgeInsets(top: 8, leading: 13, bottom: 8, trailing: 10))
-        .frame(height: 40)
-        .background(Color.white.opacity(0.6))
+        .padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 8))
+        .frame(minHeight: 38)
+        .overlay(alignment: .top) { Rule() }
         .accessibilityElement(children: .contain)
     }
 }
 
-/// Collapsed: Sightline + count. Quiet (nothing waits): only a faint frame,
-/// "Nothing to address" slides out on hover.
+/// The status strip: link state with its lamp, last check, oldest waiting.
+private struct Readout: View {
+    let model: AppModel
+
+    var body: some View {
+        HStack(spacing: 0) {
+            cell {
+                Lamp(ok: model.statusOK)
+                Text(stateText).fontWeight(.bold).foregroundStyle(Theme.ink)
+            }
+            divider
+            cell {
+                Text(checkLabel) + Text(checkTime).fontWeight(.bold).foregroundStyle(Theme.ink)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            divider
+            cell {
+                Text("Oldest ") + Text(oldest).fontWeight(.bold).foregroundStyle(Theme.ink)
+            }
+        }
+        .font(Theme.mono(11))
+        .monospacedDigit()
+        .foregroundStyle(Theme.ink2)
+        .lineLimit(1)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Theme.panel2)
+        .overlay(alignment: .top) { Rule() }
+    }
+
+    private func cell<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 6) { content() }
+            .padding(EdgeInsets(top: 5, leading: 10, bottom: 6, trailing: 10))
+    }
+
+    private var divider: some View { Theme.rule.frame(width: 1) }
+
+    private var stateText: String {
+        switch model.status {
+        case .ok(let d) where d == .distantPast: "Checking"
+        case .ok: "Connected"
+        case .signedOut: "Signed out"
+        case .error: "No link"
+        }
+    }
+    private var checkLabel: String { model.statusOK ? "Checked " : "Last check " }
+    private var checkTime: String { model.lastCheck.map(RowLabels.seconds) ?? "—" }
+    private var oldest: String {
+        model.rows.first.map { RowLabels.age($0.oldest, now: model.now) } ?? "none"
+    }
+}
+
+/// Collapsed: Sightline + count badge (+ red lamp when signed out). Quiet (nothing waits): only
+/// the dim frame; "Nothing to address" slides out on hover, to the left, so the mark itself never
+/// moves under the pointer (the panel is pinned at its top-right corner).
 struct PillView: View {
     let model: AppModel
+    /// Draw the hover state (offscreen rendering only).
+    var previewHover = false
     @ViewState private var hovering = false
 
     var body: some View {
-        let n = model.items.count
+        let n = model.rows.count
         let quiet = n == 0
+        let hover = hovering || previewHover
         Button(action: model.expand) {
             HStack(spacing: 0) {
-                Sightline(on: !quiet, size: quiet ? 14 : 18, sightToken: model.sightToken)
                 if quiet {
-                    if hovering {
+                    if hover {
                         Text("Nothing to address")
-                            .font(Theme.ui(11.5, .medium))
-                            .foregroundStyle(Theme.muted)
+                            .font(Theme.ui(11.5, .semibold))
+                            .foregroundStyle(Theme.ink2)
                             .lineLimit(1)
                             .fixedSize()
-                            .padding(.leading, 5)
+                            .padding(.leading, 4)
+                            .padding(.trailing, 6)
                             .transition(.opacity.combined(with: .move(edge: .trailing)))
                     }
+                    Sightline(on: false, size: 16, sightToken: model.sightToken)
                 } else {
-                    Text("\(n)")
-                        .font(Theme.ui(13, .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.ink)
-                        .padding(.leading, 6)
-                    Text("to address")
-                        .font(Theme.ui(12, .medium))
-                        .foregroundStyle(Theme.muted)
-                        .padding(.leading, 6)
+                    Sightline(on: true, size: 16, sightToken: model.sightToken)
+                    CountBadge(count: n, size: 12, height: 18)
+                        .padding(.leading, 7)
+                    if !model.statusOK {
+                        Lamp(ok: false, ring: false)
+                            .padding(.leading, 7)
+                            .help("Signed out of Slack")
+                    }
                 }
             }
-            .padding(.leading, quiet ? 6 : 7)
-            .padding(.trailing, quiet ? 6 : 11)
-            .frame(height: quiet ? 20 : 28)
-            .background(Frost(shape: Capsule(), tint: quiet ? 0.55 : 0.86))
-            .overlay(Capsule().strokeBorder(Color(hex: 0x0C181E).opacity(quiet ? 0.2 : 0.25), lineWidth: 0.5))
-            .contentShape(Capsule())
-            .opacity(quiet ? (hovering ? 0.9 : 0.42) : 1)
+            .padding(.leading, quiet ? 4 : 7)
+            .padding(.trailing, quiet ? 4 : 10)
+            .frame(height: quiet ? 22 : 28)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(hover && !quiet ? Theme.hover : Theme.panel))
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .opacity(quiet ? (hover ? 0.95 : 0.5) : 1)
         }
         .buttonStyle(.plain)
         .onHover { h in withAnimation(.easeOut(duration: 0.25)) { hovering = h } }

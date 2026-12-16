@@ -3,53 +3,56 @@ import ArgoCore
 import Observation
 import SwiftUI
 
-/// UI state over an `ItemSource`: sorted items, arrivals, the undo toast, collapse.
+/// Sample photos drawn in the app for `--fake` (no network, no files).
+@MainActor protocol SamplePortraits {
+    func hasSamplePortrait(_ userId: String) -> Bool
+}
+
+/// UI state over an `ItemSource`: rows, arrivals, the undo toast, collapse.
 @MainActor @Observable
 final class AppModel {
-    enum Order: String { case oldestFirst, newestFirst }
-
     struct Toast: Equatable {
         let id = UUID()
         let message: String
         let canUndo: Bool
     }
 
+    /// How a row came in: new rows slide in, a conversation already listed updates in place.
+    enum Fresh { case arriving, updated }
+
     @ObservationIgnored let source: ItemSource
 
-    private(set) var items: [Item] = []
+    private(set) var rows: [DisplayRow] = []
     private(set) var status: SourceStatus
     /// The source offers "Sign in" (signed out, a failed sign-in, Slack waiting for approval).
     private(set) var canSignIn = false
-    var order: Order {
-        didSet {
-            UserDefaults.standard.set(order.rawValue, forKey: "order")
-            withAnimation(motion(.easeInOut(duration: 0.25))) { items = sorted(items) }
-        }
-    }
+    /// The last successful check, kept for the status strip while signed out.
+    private(set) var lastCheck: Date?
     private(set) var collapsed = false
     private(set) var shrinking = false
     /// The user opened the empty window from the quiet mark; it stays until collapsed.
     private(set) var openedEmpty = false
     private(set) var toast: Toast?
-    /// Arrivals still showing their gold wash.
-    private(set) var fresh: Set<Item.ID> = []
+    /// Rows still showing their arrival wash and "New" tag.
+    private(set) var fresh: [DisplayRow.ID: Fresh] = [:]
     /// Arrivals the user has not had in view yet (for "1 new below").
-    private(set) var unseen: [Item.ID] = []
+    private(set) var unseen: [DisplayRow.ID] = []
     /// Bumped on each arrival; the Sightline mark plays its "sighted" animation.
     private(set) var sightToken = 0
+    /// Bumped when the source changes, so photos that arrived on disk are picked up.
+    private(set) var avatarToken = 0
     private(set) var now = Date()
-    var maxListHeight: CGFloat = 560
+    var maxListHeight: CGFloat = 540
 
     @ObservationIgnored private var toastTask: Task<Void, Never>?
-    @ObservationIgnored private var lastAddressed: Item.ID?
-    @ObservationIgnored private var restoring: Item.ID?
+    @ObservationIgnored private var lastAddressed: DisplayRow.ID?
+    @ObservationIgnored private var restoring: DisplayRow.ID?
     @ObservationIgnored private var loaded = false
     @ObservationIgnored private var clockTask: Task<Void, Never>?
 
     init(source: ItemSource) {
         self.source = source
         self.status = source.status
-        self.order = Order(rawValue: UserDefaults.standard.string(forKey: "order") ?? "") ?? .oldestFirst
         source.onChange = { [weak self] in self?.sourceChanged() }
         sourceChanged()
         clockTask = Task { [weak self] in
@@ -82,56 +85,64 @@ final class AppModel {
     }
     var undoPending: Bool { toast?.canUndo == true }
     /// Nothing waits: only the faint mark at the screen edge.
-    var quiet: Bool { items.isEmpty && !undoPending && !openedEmpty && statusOK }
+    var quiet: Bool { rows.isEmpty && !undoPending && !openedEmpty && statusOK }
     var showsPill: Bool { collapsed || quiet }
+    /// A sample portrait instead of a photo file (fake mode only).
+    func samplePortrait(_ userId: String) -> Bool {
+        (source as? SamplePortraits)?.hasSamplePortrait(userId) ?? false
+    }
+    func avatarFile(_ userId: String) -> URL? { source.avatarFile(for: userId) }
 
     // MARK: Source
 
     private func sourceChanged() {
-        let incoming = source.items
+        let incoming = source.rows
         status = source.status
         canSignIn = source.canSignIn
-        let known = Set(items.map(\.id))
-        let arrived = loaded ? incoming.map(\.id).filter { !known.contains($0) && $0 != restoring } : []
-        restoring = nil
-        let wasEmpty = items.isEmpty
-        now = Date()
-
-        if arrived.isEmpty {
-            items = sorted(incoming)
-        } else {
-            withAnimation(motion(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.45))) {
-                items = sorted(incoming)
-            }
-            fresh.formUnion(arrived)
-            unseen.append(contentsOf: arrived)
-            sightToken += 1
-            if wasEmpty { collapsed = false }  // the quiet mark opens into the window
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(6.5))
-                self?.fresh.subtract(arrived)
+        if case .ok(let date) = status, date != .distantPast { lastCheck = date }
+        let previous = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.last.id) })
+        var arrived: [DisplayRow.ID: Fresh] = [:]
+        if loaded {
+            for row in incoming where row.id != restoring {
+                if let last = previous[row.id] {
+                    if last != row.last.id { arrived[row.id] = .updated }
+                } else {
+                    arrived[row.id] = .arriving
+                }
             }
         }
-        let ids = Set(items.map(\.id))
+        restoring = nil
+        let wasEmpty = rows.isEmpty
+        now = Date()
+        avatarToken += 1
+
+        if arrived.isEmpty {
+            rows = incoming
+        } else {
+            withAnimation(motion(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.35))) { rows = incoming }
+            fresh.merge(arrived) { $1 }
+            unseen.append(contentsOf: arrived.keys.filter { !unseen.contains($0) })
+            sightToken += 1
+            if wasEmpty { collapsed = false }  // the quiet mark opens into the window
+            let ids = Array(arrived.keys)
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(5.2))
+                for id in ids { self?.fresh[id] = nil }
+            }
+        }
+        let ids = Set(rows.map(\.id))
         unseen.removeAll { !ids.contains($0) }
         loaded = true
     }
 
-    private func sorted(_ list: [Item]) -> [Item] {
-        list.sorted { a, b in
-            if a.date != b.date { return order == .oldestFirst ? a.date < b.date : a.date > b.date }
-            return order == .oldestFirst ? a.ts < b.ts : a.ts > b.ts
-        }
-    }
-
     // MARK: Actions
 
-    func markAddressed(_ id: Item.ID) {
-        guard let item = items.first(where: { $0.id == id }) else { return }
+    func markAddressed(_ id: DisplayRow.ID) {
+        guard let row = rows.first(where: { $0.id == id }) else { return }
         lastAddressed = id
-        withAnimation(motion(.easeOut(duration: 0.24))) {
+        withAnimation(motion(.easeOut(duration: 0.22))) {
             source.markAddressed(id)
-            showToast("Marked addressed: \(item.authorName)", canUndo: true)
+            showToast("Marked addressed: \(RowLabels.name(row))", canUndo: true)
         }
     }
 
@@ -139,14 +150,15 @@ final class AppModel {
         guard undoPending, let id = lastAddressed else { return }
         restoring = id
         lastAddressed = nil
-        withAnimation(motion(.easeOut(duration: 0.24))) {
+        withAnimation(motion(.easeOut(duration: 0.22))) {
             source.undoLastAddressed()
-            showToast("Back in the list", canUndo: false)
+            let name = rows.first(where: { $0.id == id }).map(RowLabels.name) ?? "the message"
+            showToast("Back in the list: \(name)", canUndo: false)
         }
     }
 
-    func open(_ item: Item) {
-        if !SlackLink.open(item) {
+    func open(_ row: DisplayRow) {
+        if !SlackLink.open(row.last, teamId: source.slackTeamId) {
             showToast("This message has no Slack link", canUndo: false)
         }
     }
@@ -155,15 +167,11 @@ final class AppModel {
         Task { await source.signIn() }
     }
 
-    func toggleOrder() {
-        order = order == .oldestFirst ? .newestFirst : .oldestFirst
-    }
-
     func collapse() {
         guard !collapsed else { return }
-        withAnimation(motion(.easeIn(duration: 0.18))) { shrinking = true }
+        withAnimation(motion(.easeIn(duration: 0.16))) { shrinking = true }
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(0.18))
+            try? await Task.sleep(for: .seconds(0.16))
             guard let self else { return }
             self.collapsed = true
             self.openedEmpty = false
@@ -173,10 +181,10 @@ final class AppModel {
 
     func expand() {
         collapsed = false
-        openedEmpty = items.isEmpty
+        openedEmpty = rows.isEmpty
     }
 
-    func markSeen(_ ids: [Item.ID]) {
+    func markSeen(_ ids: [DisplayRow.ID]) {
         guard !ids.isEmpty else { return }
         unseen.removeAll { ids.contains($0) }
     }
@@ -200,9 +208,10 @@ final class AppModel {
     func debugSet(toast message: String?, canUndo: Bool = true) {
         toast = message.map { Toast(message: $0, canUndo: canUndo) }
     }
-    func debugSet(fresh ids: [Item.ID], unseen: [Item.ID] = [], collapsed: Bool = false) {
-        fresh = Set(ids)
+    func debugSet(fresh: [DisplayRow.ID: Fresh], unseen: [DisplayRow.ID] = [], collapsed: Bool = false) {
+        self.fresh = fresh
         self.unseen = unseen
         self.collapsed = collapsed
     }
+    func debugSet(lastCheck date: Date) { lastCheck = date }
 }

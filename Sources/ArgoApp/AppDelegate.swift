@@ -25,7 +25,7 @@ final class ArgoPanel: NSPanel {
         isMovable = false
         isReleasedWhenClosed = false
         acceptsMouseMovedEvents = true
-        appearance = NSAppearance(named: .aqua)  // the design is light only
+        appearance = NSAppearance(named: .darkAqua)  // one theme: light ink on Slack green
     }
 
     override var canBecomeKey: Bool { true }
@@ -103,7 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func dock() {
         guard let screen = NSScreen.screens.first else { return }
         let v = screen.visibleFrame
-        model.maxListHeight = min(v.height * 0.62, 560)
+        model.maxListHeight = min(v.height * 0.6, 540)
         panel.anchor = NSPoint(x: v.maxX - 14, y: v.maxY - 12)
     }
 
@@ -134,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateChrome() {
-        let n = model.items.count
+        let n = model.rows.count
         statusItem.button?.image = SightlineImage.make(on: n > 0)
         statusItem.button?.title = n > 0 ? " \(n)" : ""
         statusItem.button?.toolTip = n > 0 ? "Argo: \(n) to address" : "Argo: nothing to address"
