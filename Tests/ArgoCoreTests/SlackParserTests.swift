@@ -3,8 +3,11 @@ import Testing
 @testable import ArgoCore
 
 @Suite struct SlackParserTests {
-    func items(_ name: String) throws -> [Item] {
-        try SlackParser.parseSearch(try fixture(name)).hits.compactMap { SlackRules.item(from: $0, selfId: fixtureSelfId) }
+    /// Items with bot-flagged DMs hidden unless `bots`, whatever `SlackRules.includeBotFlaggedDMs` says.
+    func items(_ name: String, bots: Bool = false) throws -> [Item] {
+        try SlackParser.parseSearch(try fixture(name)).hits.compactMap {
+            SlackRules.item(from: $0, selfId: fixtureSelfId, includeBotDMs: bots)
+        }
     }
 
     @Test func mentionsFixture() throws {
@@ -12,7 +15,7 @@ import Testing
         #expect(page.hits.count == 11)
         #expect(page.nextCursor == nil)
         let items = try items("mentions")
-        // Two hits are bot DMs and are dropped.
+        // Two hits are bot-flagged DMs, dropped here (see botFlaggedDMs).
         #expect(items.count == 9)
         #expect(items.filter { $0.kind == .threadMention }.count == 3)
         #expect(items.filter { $0.kind == .channelMention }.count == 6)
@@ -63,9 +66,20 @@ import Testing
         let page2 = try SlackParser.parseSearch(try fixture("dms_page2"))
         #expect(page2.hits.count == 7)
         #expect(page2.nextCursor == nil)
-        // The last hit is flagged [BOT] even with include_bots:false; Argo drops it.
+        // The last hit is flagged [BOT] even with include_bots:false.
         #expect(page2.hits.last?.isBot == true)
         #expect(try items("dms_page2").count == 6)
+    }
+
+    @Test func botFlaggedDMs() throws {
+        let shown = try items("mentions", bots: true)
+        #expect(shown.count == 11)
+        #expect(shown.filter { $0.kind == .dm }.map(\.channelId) == ["DGP7U9U555H", "DNVF6BU5E84"])
+        #expect(try items("dms_page2", bots: true).count == 7)
+
+        // The default follows the one switch in SlackRules.
+        let bot = try #require(try SlackParser.parseSearch(try fixture("dms_page2")).hits.last)
+        #expect((SlackRules.item(from: bot, selfId: fixtureSelfId) != nil) == SlackRules.includeBotFlaggedDMs)
     }
 
     @Test func ownMessagesAreExcluded() throws {

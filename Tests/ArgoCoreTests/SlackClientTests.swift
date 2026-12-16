@@ -14,7 +14,7 @@ import Testing
         let result = try await client.fetch(.dms, selfId: fixtureSelfId, after: 100)
         #expect(result.pages == 2)
         #expect(result.hits == 15)
-        #expect(result.items.count == 14)
+        #expect(result.items.count == (SlackRules.includeBotFlaggedDMs ? 15 : 14))
         #expect(tools.toolNames == ["portal_list_servers", "portal_codemode_execute", "portal_codemode_execute"])
         #expect(tools.scripts.allSatisfy { (try? CodeMode.validate($0)) != nil })
     }
@@ -27,7 +27,7 @@ import Testing
             return js.contains(#""limit":20"#) ? "[...]\n\n--- TRUNCATED ---\nResponse was ~9,000 tokens." : full
         }
         let result = try await SlackClient(tools: tools).fetch(.mentions, selfId: fixtureSelfId, after: 1)
-        #expect(result.items.count == 9)
+        #expect(result.items.count == (SlackRules.includeBotFlaggedDMs ? 11 : 9))
         #expect(tools.scripts.last?.contains(#""limit":10"#) == true)
     }
 

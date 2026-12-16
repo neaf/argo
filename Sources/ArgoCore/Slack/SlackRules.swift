@@ -4,10 +4,17 @@ import Foundation
 public enum SlackRules {
     public enum Query: String, Sendable, CaseIterable { case mentions, dms }
 
-    /// nil when the hit must not show: the user's own message, or a bot in a DM.
-    public static func item(from hit: SearchHit, selfId: String) -> Item? {
+    /// Whether DMs the search flags `[BOT]` show. The DM query already asks Slack for
+    /// `include_bots: false`; this decides what happens to the `[BOT]` hits that still come back
+    /// (one seen was a person's reminder sent through an assistant app). `false` hides them.
+    public static let includeBotFlaggedDMs = true
+
+    /// nil when the hit must not show: the user's own message, or a bot-flagged DM when
+    /// `includeBotDMs` is off.
+    public static func item(from hit: SearchHit, selfId: String,
+                            includeBotDMs: Bool = includeBotFlaggedDMs) -> Item? {
         if hit.authorId == selfId { return nil }
-        if hit.isDM && hit.isBot { return nil }
+        if hit.isDM && hit.isBot && !includeBotDMs { return nil }
         let others = hit.participants.filter { $0.id != selfId }
         let kind: ItemKind
         if hit.isDM {
