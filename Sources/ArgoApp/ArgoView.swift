@@ -1,3 +1,4 @@
+import AppKit
 import ArgoCore
 import SwiftUI
 
@@ -47,8 +48,6 @@ struct ArgoWindow: View {
         .background(shape.fill(Theme.panel))
         .clipShape(shape)
         .overlay(shape.strokeBorder(Theme.edge, lineWidth: 1))
-        .scaleEffect(model.shrinking ? 0.94 : 1, anchor: .topTrailing)
-        .opacity(model.shrinking ? 0 : 1)
     }
 }
 
@@ -57,9 +56,13 @@ struct Rule: View {
     var body: some View { Theme.rule.frame(height: 1) }
 }
 
-/// Mark and name only; the list below is the whole story (R18: no count).
-private struct Header: View {
+/// The header strip, shared by the open window and the collapsed bar so collapsing reads as the
+/// window folding up into its header: same width, height, mark, name and padding.
+struct HeaderBar<Trailing: View>: View {
     let model: AppModel
+    @ViewBuilder var trailing: Trailing
+
+    static var height: CGFloat { 40 }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -68,17 +71,74 @@ private struct Header: View {
                 .font(Theme.ui(13, .bold))
                 .kerning(0.26)
             Spacer(minLength: 0)
-            Button(action: model.collapse) {
-                Glyph.collapse
-                    .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-                    .frame(width: 12, height: 12)
-            }
-            .buttonStyle(TileButtonStyle())
-            .help("Collapse")
-            .accessibilityLabel("Collapse to count")
+            trailing
         }
-        .padding(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 8))
-        .background(Theme.panel2)
+        .padding(.horizontal, 12)
+        .frame(width: Theme.width, height: Self.height)
+    }
+}
+
+/// Under 3 pt of travel is a click; more drags the panel. Measured in screen points, so the
+/// window moving under the pointer does not feed back into the gesture.
+private struct ClickOrDrag: ViewModifier {
+    let drag: PanelDrag?
+    let label: String
+    let click: () -> Void
+    @ViewState private var start: NSPoint?
+    @ViewState private var moving = false
+
+    func body(content: Content) -> some View {
+        content
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    let p = NSEvent.mouseLocation
+                    guard let s = start else { start = p; return }
+                    let d = CGSize(width: p.x - s.x, height: p.y - s.y)
+                    if !moving {
+                        guard hypot(d.width, d.height) >= 3 else { return }
+                        moving = true
+                        drag?.begin()
+                    }
+                    drag?.move(d)
+                }
+                .onEnded { _ in
+                    if moving { drag?.end() } else { click() }
+                    start = nil
+                    moving = false
+                })
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(label)
+            .accessibilityAction(.default) { click() }
+    }
+}
+
+extension View {
+    fileprivate func clickOrDrag(_ drag: PanelDrag?, label: String, click: @escaping () -> Void) -> some View {
+        modifier(ClickOrDrag(drag: drag, label: label, click: click))
+    }
+}
+
+/// Mark and name only; the list below is the whole story (R18: no count). Click anywhere on it
+/// to collapse, drag it to move the panel. The dash on the right hints at the click.
+private struct Header: View {
+    let model: AppModel
+    @ViewState private var hovering = false
+
+    var body: some View {
+        HeaderBar(model: model) {
+            Glyph.collapse
+                .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                .frame(width: 12, height: 12)
+                .frame(width: 18, height: 18)
+                .foregroundStyle(hovering ? Theme.ink : Theme.ink3)
+                .opacity(hovering ? 1 : 0.55)
+        }
+        .background(hovering ? Theme.hover : Theme.panel2)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .clickOrDrag(model.panelDrag, label: "Collapse Argo", click: model.collapse)
+        .help("Click to collapse, drag to move")
         .overlay(alignment: .bottom) { Rule() }
     }
 }
@@ -218,55 +278,84 @@ private struct Readout: View {
     }
 }
 
-/// Collapsed: Sightline + count badge (+ red lamp when signed out). Quiet (nothing waits): only
-/// the dim frame; "Nothing to address" slides out on hover, to the left, so the mark itself never
+/// Collapsed: the header bar on its own, in the same place, with the count on the right (+ red
+/// lamp when Argo can't see Slack). Click expands, drag moves. Quiet (nothing waits): only the
+/// dim frame; "Nothing to address" slides out on hover, to the left, so the mark itself never
 /// moves under the pointer (the panel is pinned at its top-right corner).
 struct PillView: View {
     let model: AppModel
     /// Draw the hover state (offscreen rendering only).
     var previewHover = false
+
+    var body: some View {
+        if model.rows.isEmpty && model.statusOK {
+            QuietMark(model: model, previewHover: previewHover)
+        } else {
+            CollapsedHeader(model: model, previewHover: previewHover)
+        }
+    }
+}
+
+private struct CollapsedHeader: View {
+    let model: AppModel
+    let previewHover: Bool
     @ViewState private var hovering = false
+    private let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
 
     var body: some View {
         let n = model.rows.count
-        let quiet = n == 0
+        let hover = hovering || previewHover
+        HeaderBar(model: model) {
+            if !model.statusOK {
+                Lamp(ok: false, ring: false)
+                    .help(model.isSignedOut ? "Signed out of Slack" : "Can't check Slack")
+            }
+            if n > 0 {
+                CountBadge(count: n, size: 12, height: 18)
+            }
+        }
+        .foregroundStyle(Theme.ink)
+        .background(shape.fill(hover ? Theme.hover : Theme.panel2))
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Theme.edge, lineWidth: 1))
+        .contentShape(shape)
+        .onHover { hovering = $0 }
+        .clickOrDrag(model.panelDrag, label: n > 0 ? "Argo: \(n) to address. Expand" : "Argo. Expand",
+                     click: model.expand)
+        .help("Click to expand, drag to move")
+    }
+}
+
+private struct QuietMark: View {
+    let model: AppModel
+    let previewHover: Bool
+    @ViewState private var hovering = false
+
+    var body: some View {
         let hover = hovering || previewHover
         Button(action: model.expand) {
             HStack(spacing: 0) {
-                if quiet {
-                    if hover {
-                        Text("Nothing to address")
-                            .font(Theme.ui(11.5, .semibold))
-                            .foregroundStyle(Theme.ink2)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.leading, 4)
-                            .padding(.trailing, 6)
-                            .transition(.opacity.combined(with: .move(edge: .trailing)))
-                    }
-                    Sightline(on: false, size: 16, sightToken: model.sightToken)
-                } else {
-                    Sightline(on: true, size: 16, sightToken: model.sightToken)
-                    CountBadge(count: n, size: 12, height: 18)
-                        .padding(.leading, 7)
-                    if !model.statusOK {
-                        Lamp(ok: false, ring: false)
-                            .padding(.leading, 7)
-                            .help("Signed out of Slack")
-                    }
+                if hover {
+                    Text("Nothing to address")
+                        .font(Theme.ui(11.5, .semibold))
+                        .foregroundStyle(Theme.ink2)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.leading, 4)
+                        .padding(.trailing, 6)
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
                 }
+                Sightline(on: false, size: 16, sightToken: model.sightToken)
             }
-            .padding(.leading, quiet ? 4 : 7)
-            .padding(.trailing, quiet ? 4 : 10)
-            .frame(height: quiet ? 22 : 28)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(hover && !quiet ? Theme.hover : Theme.panel))
+            .padding(.horizontal, 4)
+            .frame(height: 22)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.panel))
             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .opacity(quiet ? (hover ? 0.95 : 0.5) : 1)
+            .opacity(hover ? 0.95 : 0.5)
         }
         .buttonStyle(.plain)
         .onHover { h in withAnimation(.easeOut(duration: 0.25)) { hovering = h } }
-        .help(quiet ? "Nothing to address" : "Expand Argo")
-        .accessibilityLabel(quiet ? "Argo: nothing to address. Expand" : "Argo: \(n) to address. Expand")
+        .help("Nothing to address")
+        .accessibilityLabel("Argo: nothing to address. Expand")
     }
 }

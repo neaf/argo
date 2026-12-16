@@ -8,6 +8,13 @@ import SwiftUI
     func hasSamplePortrait(_ userId: String) -> Bool
 }
 
+/// Header drag, in screen points from where the drag started (y up).
+@MainActor struct PanelDrag {
+    let begin: () -> Void
+    let move: (CGSize) -> Void
+    let end: () -> Void
+}
+
 /// UI state over an `ItemSource`: rows, arrivals, the undo toast, collapse.
 @MainActor @Observable
 final class AppModel {
@@ -29,7 +36,6 @@ final class AppModel {
     /// The last successful check, kept for the status strip while signed out.
     private(set) var lastCheck: Date?
     private(set) var collapsed = false
-    private(set) var shrinking = false
     /// The user opened the empty window from the quiet mark; it stays until collapsed.
     private(set) var openedEmpty = false
     private(set) var toast: Toast?
@@ -43,6 +49,8 @@ final class AppModel {
     private(set) var avatarToken = 0
     private(set) var now = Date()
     var maxListHeight: CGFloat = 540
+    /// Moves the panel when the header is dragged (set by AppDelegate; nil offscreen).
+    @ObservationIgnored var panelDrag: PanelDrag?
 
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var lastAddressed: DisplayRow.ID?
@@ -167,16 +175,12 @@ final class AppModel {
         Task { await source.signIn() }
     }
 
+    /// Folds the window up into its header bar, which stays in place (no fade: the header is
+    /// the part that remains).
     func collapse() {
         guard !collapsed else { return }
-        withAnimation(motion(.easeIn(duration: 0.16))) { shrinking = true }
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(0.16))
-            guard let self else { return }
-            self.collapsed = true
-            self.openedEmpty = false
-            self.shrinking = false
-        }
+        collapsed = true
+        openedEmpty = false
     }
 
     func expand() {
