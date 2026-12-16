@@ -5,7 +5,7 @@ import Foundation
 /// Never opens a browser on its own: the gateway sign-in and Slack's approval page open only from
 /// `signIn()` (the user clicked Sign in), or right after such a sign-in.
 @MainActor public final class LiveSource: ItemSource {
-    public private(set) var items: [Item] = []
+    public private(set) var rows: [DisplayRow] = []
     public private(set) var status: SourceStatus = .signedOut
     public var onChange: (() -> Void)?
 
@@ -24,7 +24,11 @@ import Foundation
     private let login: @Sendable () async throws -> Void
     private let openURL: @Sendable (URL) -> Void
     private var state: ArgoState
-    private var lastAddressed: Item?
+    private var lastAddressed: AddressedAction?
+    private let avatars: AvatarCache?
+    private let readTeamId: @Sendable (String?) -> String?
+    private var avatarFiles: [String: URL] = [:]
+    private var avatarTask: Task<Void, Never>?
     private var loop: Task<Void, Never>?
     private var signingIn: Task<Void, Error>?
     private var signInFailed = false
@@ -36,16 +40,22 @@ import Foundation
     public convenience init(gateway: Gateway = Gateway(), store: Store = Store()) {
         let slack = gateway.slack
         let auth = gateway.auth
+        // Photos come from public URLs: plain session, no gateway token.
+        let avatars = AvatarCache(lookup: { ids in try await slack.avatarURLs(for: ids) })
         self.init(gateway: gateway, fetcher: slack, store: store, signedIn: gateway.hasCredentials,
                   whoami: { try await slack.whoami() },
-                  login: { try await auth.login(openBrowser: Gateway.openInBrowser) })
+                  login: { try await auth.login(openBrowser: Gateway.openInBrowser) },
+                  avatars: avatars, readTeamId: { host in SlackLinks.readTeamId(permalinkHost: host) })
     }
 
-    /// Test seam: any fetcher, identity, login and URL opener.
+    /// Test seam: any fetcher, identity, login, URL opener and avatar cache.
     public init(gateway: Gateway? = nil, fetcher: ItemFetching, store: Store, signedIn: Bool = true,
                 whoami: @escaping @Sendable () async throws -> (id: String, name: String),
                 login: @escaping @Sendable () async throws -> Void,
-                openURL: @escaping @Sendable (URL) -> Void = Gateway.openInBrowser) {
+                openURL: @escaping @Sendable (URL) -> Void = Gateway.openInBrowser,
+                avatars: AvatarCache? = nil,
+                readTeamId: @escaping @Sendable (_ permalinkHost: String?) -> String? = { _ in nil }) {
+        self.readTeamId = readTeamId
         self.status = signedIn ? .ok(lastCheck: .distantPast) : .signedOut
         self.gateway = gateway
         self.poller = Poller(fetcher: fetcher)
@@ -53,8 +63,49 @@ import Foundation
         self.whoami = whoami
         self.login = login
         self.openURL = openURL
+        self.avatars = avatars
         self.state = store.load()
-        self.items = state.openItems
+        self.rows = state.rows
+        if let avatars {
+            avatarTask = Task { [weak self] in
+                let files = await avatars.files()
+                guard let self else { return }
+                self.avatarTask = nil
+                self.avatarFiles = files
+                if !files.isEmpty { self.onChange?() }
+            }
+        }
+    }
+
+    public func avatarFile(for userId: String) -> URL? { avatarFiles[userId] }
+
+    public var slackTeamId: String? { state.teamId }
+
+    /// Reads the team id from the Slack app once (kept in state.json), when a permalink names the workspace.
+    private func resolveTeamId() {
+        guard state.teamId == nil else { return }
+        let host = state.openItems.lazy.compactMap { $0.permalink?.host }.first
+        state.teamId = readTeamId(host)
+    }
+
+    /// Senders shown in the list, and for a group DM another member for the back photo.
+    nonisolated static func avatarIds(_ rows: [DisplayRow]) -> [String] {
+        rows.flatMap { row in [row.last.authorId] + row.last.participantIds.filter { $0 != row.last.authorId }.prefix(1) }
+    }
+
+    /// Fetches missing or stale photos in the background, one refresh at a time.
+    private func refreshAvatars() {
+        guard let avatars, avatarTask == nil else { return }
+        let ids = Self.avatarIds(rows)
+        avatarTask = Task { [weak self] in
+            let files = await avatars.refresh(ids)
+            guard let self else { return }
+            self.avatarTask = nil
+            if files != self.avatarFiles {
+                self.avatarFiles = files
+                self.onChange?()
+            }
+        }
     }
 
     /// Starts polling if a login exists (call once at launch). Signed out, it waits for `signIn()`.
@@ -68,16 +119,16 @@ import Foundation
         loop = nil
     }
 
-    public func markAddressed(_ id: Item.ID) {
-        guard let item = state.markAddressed(id) else { return }
-        lastAddressed = item
+    public func markAddressed(_ rowId: DisplayRow.ID) {
+        guard let action = state.markAddressed(rowId) else { return }
+        lastAddressed = action
         commit()
     }
 
     public func undoLastAddressed() {
-        guard let item = lastAddressed else { return }
+        guard let action = lastAddressed else { return }
         lastAddressed = nil
-        state.restore(item)
+        state.restore(action)
         commit()
     }
 
@@ -125,10 +176,12 @@ import Foundation
         state.merge(result.items)
         state.watermark = result.watermark
         state.pruneAddressed()
+        resolveTeamId()
         status = .ok(lastCheck: Date())
         pendingApproval = nil
         mayOpenApproval = false
         commit()
+        refreshAvatars()
     }
 
     private func run() async {
@@ -172,7 +225,7 @@ import Foundation
     }
 
     private func commit() {
-        items = state.openItems
+        rows = state.rows
         try? store.save(state)
         onChange?()
     }

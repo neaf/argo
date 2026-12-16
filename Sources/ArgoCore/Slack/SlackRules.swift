@@ -28,6 +28,7 @@ public enum SlackRules {
         return Item(channelId: hit.channelId, channelName: hit.channelName, ts: hit.ts, threadTs: threadTs,
                     kind: kind, authorId: hit.authorId, authorName: hit.authorName,
                     participants: kind == .groupDM ? others.map(\.name) : [],
+                    participantIds: kind == .groupDM ? others.map(\.id) : [],
                     date: Date(timeIntervalSince1970: Double(hit.ts) ?? 0), text: hit.text,
                     permalink: hit.permalink)
     }

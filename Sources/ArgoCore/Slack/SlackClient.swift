@@ -36,6 +36,19 @@ public actor SlackClient {
         return try await tools.callTool(Self.executeTool, arguments: ["code": .string(js)])
     }
 
+    /// Profile photo URLs for up to four user ids in one execute (gateway.md "Avatars").
+    /// A missing key means that lookup failed and should be retried; `.none` means no photo.
+    public func avatarURLs(for ids: [String]) async throws -> [String: URL?] {
+        let args = ids.map(AvatarLookup.arguments)
+        let js = try CodeMode.batchScript(tool: AvatarLookup.tool, argumentsList: args)
+        if !serverChecked {
+            try await ensureSlackServerEnabled()
+            serverChecked = true
+        }
+        let text = try await tools.callTool(Self.executeTool, arguments: ["code": .string(js)])
+        return try AvatarLookup.parse(text, ids: ids)
+    }
+
     public func whoami() async throws -> (id: String, name: String) {
         try SlackParser.parseProfile(try await run("slack_read_user_profile", ["response_format": "detailed"]))
     }

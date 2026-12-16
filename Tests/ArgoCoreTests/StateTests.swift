@@ -37,7 +37,7 @@ final class StubFetcher: ItemFetching, @unchecked Sendable {
         var state = ArgoState()
         state.merge([item(10), item(20)])
         let gone = state.markAddressed(item(10).id)
-        #expect(gone?.ts == item(10).ts)
+        #expect(gone?.items.map(\.ts) == [item(10).ts])
         state.merge([item(10), item(20)])
         #expect(state.openItems.map(\.id) == [item(20).id])
         state.restore(gone!)
@@ -116,18 +116,18 @@ final class StubFetcher: ItemFetching, @unchecked Sendable {
         source.onChange = { changes += 1 }
 
         try await source.pollOnce()
-        #expect(source.items.map(\.ts) == [item(10).ts, item(20).ts])
+        #expect(source.rows.map(\.last.ts) == [item(10).ts, item(20).ts])
         if case .ok = source.status {} else { Issue.record("status should be ok, got \(source.status)") }
 
         source.markAddressed(item(10).id)
-        #expect(source.items.map(\.ts) == [item(20).ts])
+        #expect(source.rows.map(\.last.ts) == [item(20).ts])
         try await source.pollOnce()
-        #expect(source.items.count == 1)
+        #expect(source.rows.count == 1)
 
         source.undoLastAddressed()
-        #expect(source.items.count == 2)
+        #expect(source.rows.count == 2)
         source.undoLastAddressed()   // only one level of undo
-        #expect(source.items.count == 2)
+        #expect(source.rows.count == 2)
         #expect(changes >= 4)
 
         let reloaded = Store(url: url).load()

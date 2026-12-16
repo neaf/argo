@@ -16,6 +16,26 @@ public enum CodeMode {
         return js
     }
 
+    /// The gateway runs at most this many upstream calls in parallel per execute.
+    public static let maxParallelCalls = 4
+
+    /// Up to four calls of one tool in parallel. Returns an array in call order: each call's
+    /// content array, or null where that call rejected (one failure does not fail the others).
+    public static func batchScript(tool: String, argumentsList: [[String: JSONValue]]) throws -> String {
+        guard !argumentsList.isEmpty, argumentsList.count <= maxParallelCalls else {
+            throw GatewayError.forbiddenCode("batch of \(argumentsList.count) calls")
+        }
+        let calls = try argumentsList.map { arguments in
+            let args = try JSONSerialization.data(withJSONObject: JSONValue.object(arguments).foundation,
+                                                  options: [.sortedKeys, .withoutEscapingSlashes])
+            return "codemode.\(toolPrefix)\(tool)(\(String(decoding: args, as: UTF8.self)))"
+        }
+        let js = "async () => { const rs = await Promise.allSettled([\(calls.joined(separator: ", "))]); "
+            + "return rs.map(r => r.status === \"fulfilled\" ? r.value : null); }"
+        try validate(js)
+        return js
+    }
+
     /// Every `codemode` reference must be a direct call to an allowed tool, and the script
     /// outside string literals must not name anything that writes.
     public static func validate(_ js: String) throws {
