@@ -147,9 +147,10 @@ enum ItemLabels {
     }
 }
 
-/// Opening an item in Slack. Kept in one place: the slack:// deep link needs the team id,
-/// which the item contract does not carry yet, so for now this opens the https permalink
-/// (Slack's web page then hands over to the desktop app).
+/// Opening an item in Slack. Kept in one place: the slack:// deep link needs the team id (T…),
+/// and nothing Argo already fetches carries it (the permalink host is the workspace domain,
+/// `cid` is the channel; the profile has only the organisation name). So this opens the https
+/// permalink (Slack's web page then hands over to the desktop app).
 enum SlackLink {
     static func url(for item: Item, teamId: String? = nil) -> URL? {
         if let teamId, var c = URLComponents(string: "slack://channel") {

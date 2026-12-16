@@ -137,7 +137,6 @@ final class FakeSource: ItemSource {
               text: "Rollback of ledger-worker is done, p95 is back under 300ms. Thanks for jumping on it."),
     ]
 
-    /// Builds an `Item` through its `Codable` conformance: the contract has no public initializer.
     private static func item(_ t: Template, minutesAgo: Int, now: Date, seq: Int) -> Item {
         let date = now.addingTimeInterval(TimeInterval(-minutesAgo * 60 - seq % 7))
         let ts = String(format: "%.6f", date.timeIntervalSince1970)
@@ -147,33 +146,10 @@ final class FakeSource: ItemSource {
         case .groupDM: channelId = "G0FAKE\(abs(t.members.joined().hashValue % 1000))"
         default: channelId = "C0FAKE\(abs((t.channel ?? "").hashValue % 1000))"
         }
-        var dict: [String: Any] = [
-            "channelId": channelId,
-            "ts": ts,
-            "kind": t.kind.rawValue,
-            "authorId": "U0FAKE\(seq)",
-            "authorName": t.who,
-            "participants": t.members,
-            "date": date.timeIntervalSince1970,
-            "text": t.text,
-            "permalink": "https://example.slack.com/archives/\(channelId)/p\(ts.replacingOccurrences(of: ".", with: ""))",
-        ]
-        if let c = t.channel { dict["channelName"] = "#" + c }
-        if t.kind == .threadMention { dict["threadTs"] = ts }
-        let data = try! JSONSerialization.data(withJSONObject: dict)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .secondsSince1970
-        return try! decoder.decode(Item.self, from: data)
+        let permalink = URL(string: "https://example.slack.com/archives/\(channelId)/p\(ts.replacingOccurrences(of: ".", with: ""))")
+        return Item(channelId: channelId, channelName: t.channel.map { "#" + $0 }, ts: ts,
+                    threadTs: t.kind == .threadMention ? ts : nil, kind: t.kind,
+                    authorId: "U0FAKE\(seq)", authorName: t.who, participants: t.members,
+                    date: date, text: t.text, permalink: permalink)
     }
-}
-
-/// Stand-in until the real Slack source is wired in: always signed out.
-@MainActor
-final class PlaceholderSource: ItemSource {
-    let items: [Item] = []
-    let status: SourceStatus = .signedOut
-    var onChange: (() -> Void)?
-    func markAddressed(_ id: Item.ID) {}
-    func undoLastAddressed() {}
-    func signIn() async {}
 }

@@ -66,7 +66,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             RenderCommand.run(into: args[i + 1])
             exit(0)
         }
-        let source: ItemSource = FakeSource.fromArguments(args) ?? PlaceholderSource()
+        // `--fake` never touches the Keychain login or state.json: only LiveSource does.
+        let source: ItemSource
+        if let fake = FakeSource.fromArguments(args) {
+            source = fake
+        } else {
+            let live = LiveSource()
+            live.start()  // polls only with a stored login; signed out it waits for a click on Sign in
+            source = live
+        }
         model = AppModel(source: source)
         buildPanel()
         buildStatusItem()
@@ -139,11 +147,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        let state = NSMenuItem(title: model.statusSummary, action: nil, keyEquivalent: "")
+        state.isEnabled = false
+        menu.addItem(state)
+        menu.addItem(.separator())
         let show = NSMenuItem(title: panel.isVisible ? "Hide Argo" : "Show Argo",
                               action: #selector(toggleWindow), keyEquivalent: "")
         show.target = self
         menu.addItem(show)
-        if model.isSignedOut {
+        if model.canSignIn {
             let sign = NSMenuItem(title: "Sign in to Slack…", action: #selector(signIn), keyEquivalent: "")
             sign.target = self
             menu.addItem(sign)

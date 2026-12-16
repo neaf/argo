@@ -43,5 +43,11 @@ public enum SourceStatus: Equatable, Sendable { case ok(lastCheck: Date), signed
     func markAddressed(_ id: Item.ID)
     func undoLastAddressed()
     func signIn() async
+    /// Whether the UI offers "Sign in" now (signed out, a failed sign-in, Slack waiting for approval).
+    var canSignIn: Bool { get }
     var onChange: (() -> Void)? { get set }
+}
+
+public extension ItemSource {
+    var canSignIn: Bool { status == .signedOut }
 }

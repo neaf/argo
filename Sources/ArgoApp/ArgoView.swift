@@ -34,7 +34,7 @@ struct ArgoWindow: View {
                 Theme.line.frame(height: 1)
             }
             if model.items.isEmpty {
-                EmptyNote(signedOut: model.isSignedOut)
+                EmptyNote(signedOut: model.canSignIn)
             } else {
                 ItemList(model: model)
             }
@@ -135,7 +135,7 @@ private struct StatusLine: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            if model.isSignedOut {
+            if model.canSignIn {
                 Button("Sign in", action: model.signIn)
                     .buttonStyle(FilledButtonStyle())
             }
@@ -147,7 +147,7 @@ private struct StatusLine: View {
 
     private var message: String {
         if model.isSignedOut { return "Not signed in to Slack" }
-        return "Can't check Slack: \(model.errorText ?? "unknown error")"
+        return model.errorText ?? "Can't check Slack"  // LiveSource words its errors in full
     }
 }
 

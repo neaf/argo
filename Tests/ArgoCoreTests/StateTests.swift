@@ -145,4 +145,33 @@ final class StubFetcher: ItemFetching, @unchecked Sendable {
         for _ in 0..<100 where source.status != .signedOut { try await Task.sleep(for: .milliseconds(10)) }
         #expect(source.status == .signedOut)
     }
+
+    @Test func signsInOnlyWhenAsked() async throws {
+        let logins = Counter(), opened = Counter()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("argo-test-\(UUID().uuidString)/state.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let fetcher = StubFetcher()
+        fetcher.error = GatewayError.slackAuthorization(URL(string: "https://slack.example/approve")!)
+        let source = LiveSource(fetcher: fetcher, store: Store(url: url), signedIn: false,
+                                whoami: { ("U1", "Ada Quill") }, login: { logins.bump() },
+                                openURL: { _ in opened.bump() })
+        source.start()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(logins.value == 0 && opened.value == 0)
+        #expect(source.status == .signedOut && source.canSignIn)
+
+        // The click signs in; the approval page right after it opens once, by itself.
+        await source.signIn()
+        #expect(logins.value == 1)
+        for _ in 0..<100 where opened.value == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(opened.value == 1)
+        source.stop()
+    }
+}
+
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func bump() { lock.withLock { count += 1 } }
 }

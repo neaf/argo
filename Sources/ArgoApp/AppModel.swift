@@ -18,6 +18,8 @@ final class AppModel {
 
     private(set) var items: [Item] = []
     private(set) var status: SourceStatus
+    /// The source offers "Sign in" (signed out, a failed sign-in, Slack waiting for approval).
+    private(set) var canSignIn = false
     var order: Order {
         didSet {
             UserDefaults.standard.set(order.rawValue, forKey: "order")
@@ -69,6 +71,15 @@ final class AppModel {
         if case .ok = status { return true }
         return false
     }
+    /// One line for the menu: sign-in state, the error, or when Slack was last checked.
+    var statusSummary: String {
+        switch status {
+        case .signedOut: return "Not signed in to Slack"
+        case .error(let text): return text
+        case .ok(let date) where date == .distantPast: return "Checking Slack…"
+        case .ok(let date): return "Last checked Slack at \(date.formatted(date: .omitted, time: .shortened))"
+        }
+    }
     var undoPending: Bool { toast?.canUndo == true }
     /// Nothing waits: only the faint mark at the screen edge.
     var quiet: Bool { items.isEmpty && !undoPending && !openedEmpty && statusOK }
@@ -79,6 +90,7 @@ final class AppModel {
     private func sourceChanged() {
         let incoming = source.items
         status = source.status
+        canSignIn = source.canSignIn
         let known = Set(items.map(\.id))
         let arrived = loaded ? incoming.map(\.id).filter { !known.contains($0) && $0 != restoring } : []
         restoring = nil
