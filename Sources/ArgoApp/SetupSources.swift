@@ -16,9 +16,12 @@ final class IdleSource: ItemSource {
 /// `--fake setup`: setup's states with scripted answers, no network, no keychain, no browser.
 /// The address picks the path: "typo" can't be reached, "notmcp" is not an MCP server,
 /// "closed" times out in the browser, "noslack" has no Slack; anything else asks for Slack's
-/// approval once, then works.
+/// approval once, then works. Claude Code's config "holds" `found` (`--fake setup none`: nothing).
 enum FakeSetup {
-    static func backend() -> SetupBackend {
+    static let found = ["https://mcp-gateway.northwind.example/mcp", "https://tools.contoso.example/mcp/sse"]
+        .compactMap(URL.init(string:))
+
+    static func backend(found: [URL] = FakeSetup.found) -> SetupBackend {
         let approvals = Counter()
         return SetupBackend(
             check: { url in
@@ -40,7 +43,11 @@ enum FakeSetup {
             },
             slackAnswers: { _ in approvals.bump() >= 2 },
             whoami: { _ in "Sam Keller" },
-            openURL: { print("fake setup: would open \($0.absoluteString)") })
+            openURL: { print("fake setup: would open \($0.absoluteString)") },
+            suggestions: {
+                try? await Task.sleep(for: .milliseconds(300))
+                return found
+            })
     }
 
     /// A connection file that lives only for this run.

@@ -86,8 +86,14 @@ struct SetupCard: View {
             .foregroundStyle(Theme.ink2)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 2)
+        if !setup.suggestions.isEmpty {
+            FoundInClaude(urls: setup.suggestions) { flow?.use($0) }
+                .padding(.top, 8)
+        }
         AddressField(model: model, setup: setup)
             .padding(.top, 8)
+        WhereToFind()
+            .padding(.top, 7)
         if let problem = setup.problem {
             Alert(problem: problem)
         }
@@ -188,6 +194,81 @@ private struct AddressField: View {
         .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.panel2))
         .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
             .strokeBorder(bad ? Theme.bad : (setup.address.isEmpty ? Theme.ruleStrong : Theme.ink3), lineWidth: 1))
+    }
+}
+
+/// Gateways found in Claude Code's config (D-setup-8): one line each, host first, "Use" fills
+/// the field and checks the address.
+private struct FoundInClaude: View {
+    let urls: [URL]
+    let use: (URL) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Found in Claude Code")
+                .font(Theme.ui(11.5))
+                .foregroundStyle(Theme.ink2)
+                .padding(EdgeInsets(top: 6, leading: 10, bottom: 5, trailing: 10))
+            ForEach(urls, id: \.self) { url in
+                Rule()
+                HStack(spacing: 8) {
+                    (Text(url.host ?? url.absoluteString).fontWeight(.semibold).foregroundColor(Theme.ink)
+                        + Text(path(url)).foregroundColor(Theme.ink3))
+                        .font(Theme.mono(11.5))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Use") { use(url) }
+                        .buttonStyle(OutlineButtonStyle())
+                        .accessibilityLabel("Use \(url.host ?? url.absoluteString)")
+                }
+                .padding(EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 6))
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.panel2))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.rule, lineWidth: 1))
+    }
+
+    private func path(_ url: URL) -> String {
+        let p = url.path
+        return p.isEmpty || p == "/" ? "" : p
+    }
+}
+
+/// Under the field: where the address lives in Claude Code, with the command to copy.
+private struct WhereToFind: View {
+    static let command = "claude mcp list"
+    @ViewState private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Not sure? In Claude Code, run this command and copy your company gateway's https address. It often ends in /mcp.")
+                .font(Theme.ui(11.5))
+                .foregroundStyle(Theme.ink2)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(action: copy) {
+                HStack(spacing: 8) {
+                    Text(Self.command).font(Theme.mono(11.5, .semibold)).foregroundStyle(Theme.ink)
+                    Text(copied ? "Copied" : "Copy").font(Theme.ui(11)).foregroundStyle(copied ? Theme.ok : Theme.ink3)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.panel2))
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.ruleStrong, lineWidth: 1))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Copy the command")
+            .accessibilityLabel("Copy the command \(Self.command)")
+        }
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(Self.command, forType: .string)
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copied = false }
     }
 }
 
@@ -424,7 +505,8 @@ struct StepStrip: View {
                         .fontWeight(k == step ? .bold : .regular)
                         .foregroundStyle(k <= step ? Theme.ink : Theme.ink2)
                 }
-                .padding(EdgeInsets(top: 5, leading: 10, bottom: 6, trailing: 10))
+                // 1 pt lower than even padding: optically centred, same height.
+                .padding(EdgeInsets(top: 6, leading: 10, bottom: 5, trailing: 10))
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

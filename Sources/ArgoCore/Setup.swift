@@ -12,19 +12,23 @@ public struct SetupBackend: Sendable {
     /// The signed-in person's display name.
     public var whoami: @Sendable (URL) async throws -> String
     public var openURL: @Sendable (URL) -> Void
+    /// Gateway addresses found on this Mac (Claude Code's config, D-setup-8), offered on the address step.
+    public var suggestions: @Sendable () async -> [URL]
 
     public init(check: @escaping @Sendable (URL) async -> AddressCheck,
                 signIn: @escaping @Sendable (URL, @escaping @Sendable () async -> Void) async throws -> Void,
                 confirmSlack: @escaping @Sendable (URL) async throws -> SlackAccess,
                 slackAnswers: @escaping @Sendable (URL) async -> Bool,
                 whoami: @escaping @Sendable (URL) async throws -> String,
-                openURL: @escaping @Sendable (URL) -> Void) {
+                openURL: @escaping @Sendable (URL) -> Void,
+                suggestions: @escaping @Sendable () async -> [URL] = { [] }) {
         self.check = check
         self.signIn = signIn
         self.confirmSlack = confirmSlack
         self.slackAnswers = slackAnswers
         self.whoami = whoami
         self.openURL = openURL
+        self.suggestions = suggestions
     }
 
     /// The real gateway, one `Gateway` per endpoint so the MCP session carries across steps.
@@ -38,7 +42,8 @@ public struct SetupBackend: Sendable {
             confirmSlack: { try await gateways[$0].confirmSlack() },
             slackAnswers: { await gateways[$0].slackAnswers() },
             whoami: { try await gateways[$0].slack.whoami().name },
-            openURL: Gateway.openInBrowser)
+            openURL: Gateway.openInBrowser,
+            suggestions: { await Task.detached(priority: .utility) { ClaudeCodeGateways.find() }.value })
     }
 }
 
@@ -97,15 +102,24 @@ private final class GatewayCache: @unchecked Sendable {
         public var signedInAs: String?
         /// Opened from the menu's Change connection…: Cancel goes back to the list.
         public var isChange = false
+        /// Addresses found in Claude Code's config, at most 3 (D-setup-8).
+        public var found: [URL] = []
 
         public init(stage: Stage = .connect, address: String = "", problem: Problem? = nil, host: String = "",
-                    signedInAs: String? = nil, isChange: Bool = false) {
+                    signedInAs: String? = nil, isChange: Bool = false, found: [URL] = []) {
             self.stage = stage
             self.address = address
             self.problem = problem
             self.host = host
             self.signedInAs = signedInAs
             self.isChange = isChange
+            self.found = found
+        }
+
+        /// The found addresses worth offering: not the one already in the field.
+        public var suggestions: [URL] {
+            let typed = GatewayAddress.parse(address)
+            return found.filter { $0 != typed }
         }
 
         /// The steps the card lists while Argo works, each done, running or still to come.
@@ -168,6 +182,11 @@ private final class GatewayCache: @unchecked Sendable {
         self.backend = backend
         self.connections = connections
         self.snapshot = Snapshot(address: address, isChange: isChange)
+        Task { [weak self] in
+            let found = await backend.suggestions()
+            guard let self, !found.isEmpty else { return }
+            self.snapshot.found = Array(found.prefix(3))
+        }
     }
 
     // MARK: Actions
@@ -205,6 +224,13 @@ private final class GatewayCache: @unchecked Sendable {
                 flow.snapshot.problem = .notMCP
             }
         }
+    }
+
+    /// "Use" on a found address: fills the field and checks it, as Sign in to Slack does.
+    public func use(_ suggestion: URL) {
+        guard snapshot.stage == .connect else { return }
+        setAddress(suggestion.absoluteString)
+        submit()
     }
 
     /// Cancel: back to the address, which stays as typed.

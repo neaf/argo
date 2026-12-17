@@ -59,12 +59,16 @@ enum RenderCommand {
         let connections = FakeSetup.connections
         func setup(_ name: String, _ snapshot: SetupFlow.Snapshot, source: ItemSource = IdleSource()) {
             let model = AppModel(source: source)
-            let flow = SetupFlow(backend: FakeSetup.backend(), connections: connections)
+            let flow = SetupFlow(backend: FakeSetup.backend(found: []), connections: connections)
             flow.debugSet(snapshot)
             model.beginSetup(flow)
             out(model, "setup-\(name)", false)
         }
         setup("welcome", .init())
+        setup("welcome-found", .init(found: FakeSetup.found))
+        setup("unreachable-found", .init(address: "https://mcp-gatway.northwind.example/mcp",
+                                         problem: .unreachable(host: "mcp-gatway.northwind.example"),
+                                         found: FakeSetup.found))
         setup("filled", .init(address: address))
         setup("checking", .init(stage: .checking, address: address, host: host))
         setup("browser", .init(stage: .browser, address: address, host: host))

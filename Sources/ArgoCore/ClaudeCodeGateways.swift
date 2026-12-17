@@ -1,0 +1,72 @@
+import Foundation
+
+/// Gateway addresses the person already uses in Claude Code (D-setup-8), offered on the address
+/// step. Read-only: reads Claude Code's config files and never runs `claude` (which would start
+/// MCP servers). Keeps remote servers (`http`, `sse`) with an https address; never reads their
+/// headers or env, and skips addresses with a query or user part. Missing or malformed files give no suggestions, never an error.
+public enum ClaudeCodeGateways {
+    /// Up to `limit` distinct addresses, from `~/.claude.json` (user servers, then each project's)
+    /// and the `.mcp.json` of the project folders it lists. Blocking file reads: call off main.
+    public static func find(home: URL = FileManager.default.homeDirectoryForCurrentUser, limit: Int = 3) -> [URL] {
+        guard let data = try? Data(contentsOf: home.appendingPathComponent(".claude.json")) else { return [] }
+        let config = parseClaudeJSON(data)
+        var found = config.servers
+        for folder in config.projectFolders {
+            let file = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(".mcp.json")
+            if let data = try? Data(contentsOf: file) { found += parseMCPJSON(data) }
+        }
+        return Array(dedupe(found).prefix(limit))
+    }
+
+    /// `~/.claude.json`: the remote servers it names (top-level `mcpServers`, then each
+    /// `projects.<path>.mcpServers`) and the project folders it lists, both in file order.
+    static func parseClaudeJSON(_ data: Data) -> (servers: [URL], projectFolders: [String]) {
+        guard let root = object(data) else { return ([], []) }
+        var servers = remoteServers(root["mcpServers"])
+        var folders: [String] = []
+        if let projects = root["projects"] as? [String: Any] {
+            for path in projects.keys.sorted() {
+                if path.hasPrefix("/") { folders.append(path) }
+                servers += remoteServers((projects[path] as? [String: Any])?["mcpServers"])
+            }
+        }
+        return (servers, folders)
+    }
+
+    /// A project's `.mcp.json`: the remote servers under `mcpServers`.
+    static func parseMCPJSON(_ data: Data) -> [URL] {
+        guard let root = object(data) else { return [] }
+        return remoteServers(root["mcpServers"])
+    }
+
+    /// The https addresses of `http` / `sse` entries (`streamable-http` is Claude Code's alias
+    /// for `http`), by server name so the order holds from run to run.
+    private static func remoteServers(_ value: Any?) -> [URL] {
+        guard let servers = value as? [String: Any] else { return [] }
+        return servers.keys.sorted().compactMap { name in
+            guard let server = servers[name] as? [String: Any],
+                  let type = (server["type"] as? String)?.lowercased(),
+                  ["http", "sse", "streamable-http"].contains(type),
+                  let text = server["url"] as? String,
+                  text.lowercased().hasPrefix("https://"),
+                  let url = GatewayAddress.parse(text),
+                  // A query or user part may hold a key: never shown, never offered.
+                  url.query == nil, url.user == nil, url.password == nil
+            else { return nil }
+            return url
+        }
+    }
+
+    private static func dedupe(_ urls: [URL]) -> [URL] {
+        var seen = Set<String>()
+        return urls.filter { url in
+            var key = url.absoluteString
+            if key.hasSuffix("/") { key.removeLast() }
+            return seen.insert(key).inserted
+        }
+    }
+
+    private static func object(_ data: Data) -> [String: Any]? {
+        (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+}

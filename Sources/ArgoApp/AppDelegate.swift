@@ -98,10 +98,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             exit(0)
         }
         // `--fake` never touches the Keychain login, state.json or connection.json: only
-        // LiveSource and the live setup do. `--fake setup` walks setup with scripted answers.
+        // LiveSource and the live setup do. `--fake setup` walks setup with scripted answers
+        // (`--fake setup none`: nothing found in Claude Code's config).
         if let i = args.firstIndex(of: "--fake") {
             isFake = true
             if args.indices.contains(i + 1), args[i + 1] == "setup" {
+                if args.indices.contains(i + 2), args[i + 2] == "none" { fakeFound = [] }
                 model = AppModel(source: IdleSource())
                 beginSetup(isChange: false)
             } else {
@@ -139,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var live: LiveSource?
     private var connections: ConnectionStore { isFake ? fakeConnections : ConnectionStore() }
     private lazy var fakeConnections = FakeSetup.connections
+    private var fakeFound = FakeSetup.found
 
     /// The list on a saved connection.
     private func startList(_ connection: Connection) {
@@ -162,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if !isFake, let unfinished = (try? KeychainCredentialStore().load())?.resource {
             address = unfinished.absoluteString  // a setup that signed in but did not finish
         }
-        let flow = SetupFlow(backend: isFake ? FakeSetup.backend() : .live(), connections: connections,
+        let flow = SetupFlow(backend: isFake ? FakeSetup.backend(found: fakeFound) : .live(), connections: connections,
                              address: address, isChange: isChange)
         flow.onConnected = { [weak self] connection in self?.startList(connection) }
         // The new sign-in replaces the keychain login; the old list must not poll with it.
