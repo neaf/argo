@@ -77,18 +77,17 @@ struct TipsCard: View {
 struct MenuBarSketch: View {
     static let height: CGFloat = 24
     /// Trailing space after Argo's icon: Wi-Fi, battery, clock and the gaps between them.
-    static let afterIcon: CGFloat = 4 + 16 + 12 + 25 + 12 + 58 + 10
+    static let afterIcon: CGFloat = 12 + 16 + 12 + 25 + 12 + 58 + 10
     /// The icon's centre, in points from the window's left edge (the card's padding is 14 pt).
-    static let iconMidX: CGFloat = Theme.width - 14 - afterIcon - 13
+    static let iconMidX: CGFloat = Theme.width - 14 - afterIcon - 9
 
     var body: some View {
         HStack(spacing: 0) {
             Color.clear.frame(width: 44)
             MenuMark()
                 .frame(width: 18, height: 18)
-                .frame(width: 26)
-            .tipAnchor("menuIcon")
-            Color.clear.frame(width: 4)
+                .tipAnchor("menuIcon")
+            Color.clear.frame(width: 12)  // the same gap as between Wi-Fi and battery
             Image(systemName: "wifi")
                 .font(.system(size: 13, weight: .semibold))
                 .frame(width: 16)
