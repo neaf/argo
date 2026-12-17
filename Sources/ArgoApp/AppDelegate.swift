@@ -44,6 +44,7 @@ final class ArgoPanel: NSPanel {
 
     override func setFrame(_ frameRect: NSRect, display flag: Bool) {
         super.setFrame(anchored(frameRect), display: flag)
+        FoldBench.current?.note("frame \(Int(frame.width))×\(Int(frame.height))")
     }
 
     override func setFrame(_ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool) {
@@ -134,6 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         ToggleBench.fromArguments(args)?.run(window: panel) { [weak self] in self?.toggleWindow() }
         HeightBench.fromArguments(args)?.run(window: panel, model: model)
+        FoldBench.fromArguments(args)?.run(window: panel, model: model) { [weak self] in self?.togglePanel() }
     }
 
     // MARK: Connection and setup
@@ -265,11 +267,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func fit(_ size: CGSize) {
         HeightBench.current?.noteFit(size)
+        FoldBench.current?.noteFit(size)
         let s = NSSize(width: ceil(size.width), height: ceil(size.height))
         let leading = false  // every state hugs the top-right anchor: the bar folds to the right
         guard s.width > 0, s.height > 0,
               s != panel.frame.size || leading != panel.pinsLeading || heightAnimator.isRunning else { return }
         panel.pinsLeading = leading
+        // Folding into the dimmed bar drops the shadow with the same frame change, not a run
+        // loop later, so the window changes in one step.
+        updateShadow()
         // A row change, undo or arrival glides with the rows; folding,
         // unfolding and anything under Reduce Motion resize at once.
         heightAnimator.resize(to: s, motion: model.recentHeightMotion)
@@ -347,12 +353,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.image = SightlineImage.make(on: n > 0)
         statusItem.button?.title = n > 0 ? " \(n)" : ""
         statusItem.button?.toolTip = n > 0 ? "Argo: \(n) to address" : "Argo: nothing to address"
-        // The dimmed empty bar sits flat on the desktop; it gets its shadow back when it wakes.
+        updateShadow()
+        panel.invalidateShadow()
+    }
+
+    /// The dimmed empty bar sits flat on the desktop; it gets its shadow back when it wakes.
+    private func updateShadow() {
         let flat = model.showsEmptyBar
         if panel.hasShadow == flat {
             panel.hasShadow = !flat
+            FoldBench.current?.note("shadow \(!flat) at \(Int(panel.frame.width))")
         }
-        panel.invalidateShadow()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

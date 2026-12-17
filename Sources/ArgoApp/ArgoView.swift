@@ -390,7 +390,6 @@ struct PillView: View {
     /// Draw the hover state (offscreen rendering only).
     var previewHover = false
     @ViewState private var hovering = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
 
     var body: some View {
@@ -412,10 +411,11 @@ struct PillView: View {
         .background(shape.fill(hover ? Theme.hover : Theme.panel2))
         .clipShape(shape)
         .overlay(shape.strokeBorder(Theme.edge, lineWidth: 1))
-        .opacity(empty ? (hover ? 0.85 : 0.5) : 1)
         .animation(.easeOut(duration: 0.25), value: hover)
-        // Wakes with the arrival: the fade runs under the mark's "sighted" cue.
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: empty)
+        // The dimmed look is set at once, as the bar with items changes (user, 2026-12-17: "no
+        // fading at all, it should behave like with entries"): outside the hover animation.
+        .opacity(empty ? (hover ? 0.85 : 0.5) : 1)
+        .animation(nil, value: empty)  // not even under an arrival's animation
         .contentShape(shape)
         .onHover { hovering = $0 }
         .clickOrDrag(model.panelDrag,
