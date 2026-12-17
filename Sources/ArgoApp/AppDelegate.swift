@@ -34,6 +34,10 @@ final class ArgoPanel: NSPanel {
         isMovable = false
         isReleasedWhenClosed = false
         acceptsMouseMovedEvents = true
+        // A clear, non-opaque window lets the mouse fall through wherever it is transparent: for
+        // the frame where folding redraws, the app behind took the pointer (an I-beam flash).
+        // Setting this explicitly makes the whole frame Argo's.
+        ignoresMouseEvents = false
         // No system fade on order in / out: the window leaves and arrives at once.
         animationBehavior = .none
         appearance = NSAppearance(named: .darkAqua)  // one theme: light ink on Slack green
