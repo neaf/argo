@@ -84,7 +84,7 @@ Pinned by `Tests/ArgoCoreTests/FormatTests.swift`.
 
 ## Avatars
 
-`avatars/` holds `<user id>.<ext>` images (72 px Slack photos) and `index.json`. Code: `Sources/ArgoCore/AvatarCache.swift` `AvatarCache`. How photos are found: [Slack through the gateway](Slack%20through%20the%20gateway.md) "Profile photos".
+`avatars/` holds `<user id>.<ext>` images (72 px Slack photos) and `index.json`. Code: `Sources/ArgoCore/Storage/AvatarCache.swift` `AvatarCache`; tests `AvatarTests` in `Tests/ArgoCoreTests/SlackTests.swift`. How photos are found: [Slack through the gateway](Slack%20through%20the%20gateway.md) "Profile photos".
 
 `index.json` maps a user id to an entry:
 
@@ -94,7 +94,7 @@ Pinned by `Tests/ArgoCoreTests/FormatTests.swift`.
 | `checked` | date | when it was last looked up |
 | `file` | string, optional | the image's file name in `avatars/`, once downloaded |
 
-An entry is looked up again after 24 hours, or when its file is gone. A download answering 403, 404 or 410 records "no photo". Only ids starting `U` are looked up, never `U00`.
+An entry is looked up again after 24 hours, or when its file is gone. A lookup that finds no Slack photo (a Gravatar default) or a download answering 403, 404 or 410 records "no photo". A lookup that fails (its call rejected, a rate limit, no answer, or the whole execute failing) changes nothing in the index, so that user is looked up again at the next refresh (the next poll). A download with any other status or a network error keeps the old entry too. Downloads time out after 20 s. Only ids starting `U` are looked up, never `U00`; at most 5 executes of 4 lookups per refresh.
 
 ## Window position
 

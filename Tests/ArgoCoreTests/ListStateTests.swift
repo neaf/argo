@@ -377,7 +377,7 @@ import Testing
         let dir = TempDir()
         defer { dir.remove() }
         let fetcher = StubFetcher()
-        fetcher.error = GatewayError.slackAuthorization(URL(string: "https://slack.example/approve")!)
+        fetcher.error = SlackError.slackAuthorization(URL(string: "https://slack.example/approve")!)
         let source = LiveSource(endpoint: testEndpoint, fetcher: fetcher, stateFile: StateFile(url: dir.file("state.json")),
                                 signedIn: false, whoami: { ("U1", "Ada Quill") }, login: { logins.bump() },
                                 openURL: { _ in opened.bump() })

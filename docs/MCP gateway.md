@@ -18,7 +18,7 @@ Examples use the fictional host `gateway.example`.
 
 The Slack server's id is `slack-mcp`. Its line in `portal_list_servers` reads `- Slack MCP (slack-mcp): ✓ enabled`. Argo treats a line with `✓` or ending in ` enabled` as on, any other line with `(slack-mcp):` as off, and no such line as "this gateway has no Slack". The wording of the off line is `unverified`: the tests use `✗ disabled` as a guess (check: `portal_list_servers` on a login with Slack switched off). Code: `PortalTools.serverState`.
 
-Argo checks after sign-in that `tools/list` holds `portal_codemode_execute` and `portal_list_servers`, reading every page of it ("MCP transport" below). Code: `PortalTools.offersCodeMode`; `Sources/ArgoCore/Gateway/Gateway.swift` `Gateway.confirmSlack`.
+Argo checks after sign-in that `tools/list` holds `portal_codemode_execute` and `portal_list_servers`, reading every page of it ("MCP transport" below). Code: `PortalTools.offersCodeMode`; `Sources/ArgoCore/Slack/SlackAccess.swift` `SlackAccess.confirm`.
 
 Whether a fresh OAuth client starts with `slack-mcp` on or off is `unverified` (check: a first `argo-probe login` with a new client, then `portal_list_servers`).
 
@@ -26,8 +26,8 @@ Whether a fresh OAuth client starts with `slack-mcp` on or off is `unverified` (
 
 - Symptom: after switching `slack-mcp` on, Slack reads still fail, or the server is off again.
 - Cause: the toggle may answer with an https link to Slack's own consent page; Slack answers only after the person approves there. The tool toggles rather than sets, so a second call can switch the server off again.
-- Workaround: toggle at most once per check. Take the first `https://…` in the toggle's answer as the consent link and open it. While the consent page is open, only re-read `portal_list_servers` and call the profile tool; never toggle again.
-- Code: `PortalTools.toggle`, `PortalTools.consentLink`; callers `Sources/ArgoCore/Gateway/Gateway.swift` `Gateway.confirmSlack`, `Gateway.slackAnswers` and `Sources/ArgoCore/Slack/SlackClient.swift` `SlackClient.ensureSlackServerEnabled`.
+- Workaround: toggle only a server the list just showed as off, and at most once per check. Take the first `https://…` in the toggle's answer as the consent link and open it. An answer without a link says nothing reliable, so read `portal_list_servers` again: the server must now be on, else the check ends as "this gateway has no Slack". While the consent page is open, only re-read `portal_list_servers` and call the profile tool; never toggle again. A Slack reader runs this check once before its first Slack call; calls that arrive meanwhile wait for the same check, and a failed check runs again on the next call.
+- Code: `PortalTools.toggle`, `PortalTools.consentLink`; callers `Sources/ArgoCore/Slack/SlackAccess.swift` `SlackAccess.confirm`, `SlackAccess.switchOn`, `SlackAccess.answers` and `Sources/ArgoCore/Slack/SlackReader.swift` `SlackReader.ensureSlackServer`. Tests `SlackAccessTests`, `SlackReaderTests` in `Tests/ArgoCoreTests/SlackTests.swift`, `PortalTests` in `Tests/ArgoCoreTests/GatewayTests.swift`.
 
 ## Code mode execute
 
@@ -37,7 +37,7 @@ Whether a fresh OAuth client starts with `slack-mcp` on or off is `unverified` (
 | Upstream call inside | `await codemode.slack_mcp_<tool>(args)` returns the tool's MCP content array `[{type: "text", text}]` | live capture; fixtures in `Tests/ArgoCoreTests/Fixtures/` |
 | Parallel upstream calls | at most 4 per execute | live capture; `CodeMode.maxParallelCalls` |
 | Upstream error | rejects that call's promise only; `Promise.allSettled` keeps the others | live capture; `CodeMode.batchScript` |
-| Result size | cut at about 8k tokens, followed by `--- TRUNCATED ---` and a sentence such as `Response was ~8,337 tokens.` | live capture; `Tests/ArgoCoreTests/SlackParserTests.swift` |
+| Result size | cut at about 8k tokens, followed by `--- TRUNCATED ---` and a sentence such as `Response was ~8,337 tokens.` | live capture; `Tests/ArgoCoreTests/SlackTests.swift` |
 
 Whether the portal can expose Slack tools directly, outside code mode, is `unverified` (check: the gateway's documentation or its admin settings).
 
@@ -45,8 +45,8 @@ Whether the portal can expose Slack tools directly, outside code mode, is `unver
 
 - Symptom: an execute result does not parse as JSON.
 - Cause: the gateway cuts any execute result at about 8k tokens and appends `--- TRUNCATED ---`.
-- Workaround: one Slack query per execute. On the marker, halve the search page size (down to 2) and send the page again.
-- Code: `Sources/ArgoCore/Slack/SlackParser.swift` `SlackParser.unwrapExecuteResult`; `Sources/ArgoCore/Slack/SlackClient.swift` `SlackClient.searchPage`.
+- Workaround: one Slack query per execute. On the marker, halve the search page size (down to 2) and send the page again. The smaller size holds for the rest of that query's read in that poll only; the next read starts at 20 again. A page cut at size 2 is an error for that poll.
+- Code: `Sources/ArgoCore/Slack/SlackParser.swift` `SlackParser.unwrapExecuteResult`; `Sources/ArgoCore/Slack/SlackReader.swift` `SlackReader.read`, `SlackReader.searchPage`; tests `halvesPageSizeWhenTruncated`, `smallerPageSizeLastsOneRead` in `Tests/ArgoCoreTests/SlackTests.swift`.
 
 ## Address check before sign-in
 
@@ -151,4 +151,4 @@ Streamable HTTP, JSON-RPC 2.0. Code: `Sources/ArgoCore/Gateway/MCPClient.swift` 
 
 One session per client: callers that arrive while `initialize` is still running wait for it and share its session, so two first calls at once send one `initialize` (`MCPClient.ensureSession`). `tools/list` is read page by page while `nextCursor` is set, up to 20 pages (`MCPClient.maxToolPages`), so portal tools on a later page are found. Tested with stubs in `Tests/ArgoCoreTests/MCPTests.swift`.
 
-MCP requests time out after 90 s. Every request in `Sources/ArgoCore/Gateway/` is built with `URLRequest.gateway` and one of the timeouts in `RequestTimeout` (`Sources/ArgoCore/Gateway/HTTP.swift`): 10 s for the address check, 30 s for OAuth, 90 s for MCP. None falls back to URLSession's 60 s default. The meaning of 404 with a session id follows the MCP specification's streamable HTTP transport, version `2025-06-18`; this reading is `unverified` (check: the "Session Management" part of the MCP specification, streamable HTTP transport).
+MCP requests time out after 90 s. Every request in `Sources/ArgoCore/Gateway/` is built with `URLRequest.gateway` and one of the timeouts in `RequestTimeout` (`Sources/ArgoCore/Gateway/HTTP.swift`): 10 s for the address check, 30 s for OAuth, 90 s for MCP. Profile photo downloads use the same helper with 20 s ([Data files](Data%20files.md) "Avatars"). None falls back to URLSession's 60 s default. The meaning of 404 with a session id follows the MCP specification's streamable HTTP transport, version `2025-06-18`; this reading is `unverified` (check: the "Session Management" part of the MCP specification, streamable HTTP transport).

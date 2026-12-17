@@ -183,7 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let signedIn = (try? await vault.load(connection.endpoint)) != nil
             guard let self, !Task.isCancelled else { return }
             let source = LiveSource(gateway: Gateway(endpoint: connection.endpoint, vault: vault), paths: paths,
-                                    signedIn: signedIn)
+                                    home: FileManager.default.homeDirectoryForCurrentUser, signedIn: signedIn)
             self.live = source
             self.model.use(source)
             source.start()  // polls with the stored login; signed out it opens the sign-in once by itself

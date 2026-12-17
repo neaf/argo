@@ -410,27 +410,33 @@ private func toolCalls(_ transport: StubTransport) -> [String] {
         Gateway(endpoint: mcpURL, vault: try await memoryVault(sampleCredentials()), transport: t)
     }
 
+    func confirm(_ t: StubTransport) async throws -> SlackAccessResult {
+        try await SlackAccess.confirm(try await gateway(t).mcp)
+    }
+
     @Test func confirmSlackReadsToolsAndServers() async throws {
-        #expect(try await gateway(portalStub()).confirmSlack() == .ready)
-        #expect(try await gateway(portalStub(tools: ["search"])).confirmSlack() == .noSlack)
-        #expect(try await gateway(portalStub(servers: "- Linear MCP (linear-mcp-server): ✓ enabled")).confirmSlack() == .noSlack)
+        #expect(try await confirm(portalStub()) == .ready)
+        #expect(try await confirm(portalStub(tools: ["search"])) == .noSlack)
+        #expect(try await confirm(portalStub(servers: "- Linear MCP (linear-mcp-server): ✓ enabled")) == .noSlack)
         let off = portalStub(servers: "- Slack MCP (slack-mcp): disabled", toggleReply: "Authorize at https://slack.example/approve")
-        #expect(try await gateway(off).confirmSlack() == .needsApproval(URL(string: "https://slack.example/approve")!))
+        #expect(try await confirm(off) == .needsApproval(URL(string: "https://slack.example/approve")!))
     }
 
     /// The portal tools on separate `tools/list` pages still count as a code-mode portal.
     @Test func confirmSlackReadsEveryToolsPage() async throws {
         let paged = portalStub(tools: ["search", PortalTools.listServers, "other", PortalTools.execute], toolsPerPage: 2)
-        #expect(try await gateway(paged).confirmSlack() == .ready)
+        #expect(try await confirm(paged) == .ready)
         #expect(paged.recorded.filter { bodyJSON($0)["method"] as? String == "tools/list" }.count == 2)
     }
 
-    /// A Slack server that is off is toggled once, never twice (the tool toggles, not sets).
+    /// A Slack server that is off is toggled once, never twice (the tool toggles, not sets). A reply
+    /// without a link is checked by reading the list again; this stub's list still says off.
     @Test func confirmSlackTogglesOnce() async throws {
         let off = portalStub(servers: "- Slack MCP (slack-mcp): ✗ disabled", toggleReply: "Server slack-mcp enabled.")
-        #expect(try await gateway(off).confirmSlack() == .ready)
-        #expect(toolCalls(off) == [PortalTools.listServers, PortalTools.toggleServer])
-        let toggle = try #require(off.recorded.last.flatMap { bodyJSON($0)["params"] as? [String: Any] })
+        #expect(try await confirm(off) == .noSlack)
+        #expect(toolCalls(off) == [PortalTools.listServers, PortalTools.toggleServer, PortalTools.listServers])
+        let toggle = try #require(off.recorded.compactMap { bodyJSON($0)["params"] as? [String: Any] }
+            .first { $0["name"] as? String == PortalTools.toggleServer })
         #expect(toggle["arguments"] as? [String: String] == ["server_id": "slack-mcp", "action": "toggle"])
     }
 

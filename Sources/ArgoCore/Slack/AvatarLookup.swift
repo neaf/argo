@@ -1,8 +1,17 @@
 import Foundation
 
-/// The `slack_search_users` call for profile photos and the reading of its result (gateway.md "Avatars").
+/// The `slack_search_users` call for profile photos and the reading of its result
+/// (docs/Slack through the gateway.md "Profile photos").
 public enum AvatarLookup {
     public static let tool = "slack_search_users"
+
+    /// One lookup's outcome. `failed` (the call rejected, or no answer for it) is retried at the
+    /// next refresh; only `none` is cached as "no photo".
+    public enum Result: Equatable, Sendable {
+        case photo(URL)
+        case none
+        case failed
+    }
 
     /// A plain id finds nothing; the `<@U…>` form in both fields finds the one user.
     static func arguments(_ id: String) -> [String: JSONValue] {
@@ -11,8 +20,8 @@ public enum AvatarLookup {
     }
 
     /// Reads the batch script's result: an array in call order, each the tool's content array or
-    /// null (that lookup rejected, e.g. `user_not_found`). A user with no usable photo maps to nil.
-    public static func parse(_ executeText: String, ids: [String]) throws -> [String: URL?] {
+    /// null (that lookup rejected, e.g. `user_not_found` or a rate limit). Every id gets a result.
+    public static func parse(_ executeText: String, ids: [String]) throws -> [String: Result] {
         if executeText.contains(SlackParser.truncationMarker) { throw SlackFormatError.truncated }
         guard var outer = try? JSONSerialization.jsonObject(with: Data(executeText.utf8), options: [.fragmentsAllowed])
         else { throw SlackFormatError.unexpected("avatar result is not JSON") }
@@ -24,10 +33,11 @@ public enum AvatarLookup {
             outer = again
         }
         let results = outer as! [Any]
-        var out: [String: URL?] = [:]
-        for (i, id) in ids.enumerated() where i < results.count {
+        var out: [String: Result] = [:]
+        for (i, id) in ids.enumerated() {
+            guard i < results.count, !(results[i] is NSNull) else { out[id] = Result.failed; continue }
             let text = strings(in: results[i]).joined(separator: "\n")
-            out[id] = .some(photoURL(in: text, userId: id).flatMap { sized($0) })
+            out[id] = photoURL(in: text, userId: id).flatMap { sized($0) }.map(Result.photo) ?? Result.none
         }
         return out
     }

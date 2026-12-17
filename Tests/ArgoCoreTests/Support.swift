@@ -61,7 +61,7 @@ final class StubFetcher: ItemFetching, @unchecked Sendable {
     var error: Error?
     private var calls: [(SlackQuery, Int)] = []
 
-    func fetch(_ query: SlackQuery, selfId: String, after: Int) async throws -> QueryRead {
+    func read(_ query: SlackQuery, selfId: String, after: Int) async throws -> QueryRead {
         try lock.withLock {
             calls.append((query, after))
             if let error { throw error }
@@ -175,7 +175,7 @@ actor Gate {
     }
 }
 
-/// Tool stub for SlackClient: answers by tool name, records the code-mode scripts.
+/// Tool stub for SlackReader: answers by tool name, records the code-mode scripts.
 final class StubTools: ToolCalling, @unchecked Sendable {
     private let lock = NSLock()
     private var handler: (String, [String: JSONValue]) throws -> String
@@ -204,3 +204,22 @@ let serverListEnabled = """
 
     Use portal_toggle_single_server to enable/disable a specific server.
     """
+
+/// A settable clock for code that takes `now`.
+final class Clock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Date
+    init(_ date: Date) { value = date }
+    var now: Date {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+}
+
+/// Records the id batches a lookup was asked for.
+final class Recorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [[String]] = []
+    func add(_ ids: [String]) { lock.withLock { list.append(ids) } }
+    var batches: [[String]] { lock.withLock { list } }
+}

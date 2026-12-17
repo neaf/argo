@@ -40,7 +40,10 @@ import Foundation
     private var state: ListState
     private var lastAddressed: AddressedAction?
     private let avatars: AvatarCache?
-    private let readTeamId: @Sendable (String?) -> String?
+    private let readSlackDesktopState: @Sendable () -> Data?
+    /// Slack desktop's `root-state.json`, read at most once per source (nil: not there).
+    private var slackDesktopState: Data?
+    private var slackDesktopStateRead = false
     private var avatarFiles: [String: URL] = [:]
     private var avatarTask: Task<Void, Never>?
     private var loop: Task<Void, Never>?
@@ -70,35 +73,37 @@ import Foundation
     /// The status shows a storage sentence in place of `.ok`.
     private var showingStorage = false
 
-    /// `signedIn`: whether the vault holds a login for this gateway's endpoint.
-    public convenience init(gateway: Gateway, paths: ArgoPaths, signedIn: Bool) {
-        let slack = gateway.slack
+    /// `signedIn`: whether the vault holds a login for this gateway's endpoint. `home` is where
+    /// the Slack desktop app keeps its files.
+    public convenience init(gateway: Gateway, paths: ArgoPaths, home: URL, signedIn: Bool) {
+        let slack = SlackReader(tools: gateway.mcp)
         let auth = gateway.auth
         // Photos come from public URLs: plain session, no gateway token.
         let avatars = AvatarCache(directory: paths.avatars,
-                                  lookup: { ids in try await slack.avatarURLs(for: ids) },
+                                  lookup: { ids in try await slack.avatars(ids) },
                                   transport: URLSessionTransport())
         self.init(gateway: gateway, endpoint: gateway.endpoint, fetcher: slack, stateFile: StateFile(url: paths.state),
                   signedIn: signedIn,
                   whoami: { try await slack.whoami() },
                   login: { try await auth.login(openBrowser: Gateway.openInBrowser) },
-                  openURL: Gateway.openInBrowser, avatars: avatars, readTeamId: { host in SlackLinks.readTeamId(permalinkHost: host) },
+                  openURL: Gateway.openInBrowser, avatars: avatars,
+                  readSlackDesktopState: { SlackDesktop.readRootState(home: home) },
                   autoSignIn: true)
     }
 
-    /// Test seam: any fetcher, state file, identity, login, URL opener and avatar cache.
-    /// `openURL` and `stateFile` have no default, so a test that leaves one out does not compile
-    /// instead of opening a browser or writing the real data folder.
+    /// Test seam: any fetcher, state file, identity, login, URL opener, avatar cache and Slack
+    /// desktop file. `openURL` and `stateFile` have no default, so a test that leaves one out does
+    /// not compile instead of opening a browser or writing the real data folder.
     public init(gateway: Gateway? = nil, endpoint: URL, fetcher: ItemFetching, stateFile: StateFile,
                 signedIn: Bool = true,
                 whoami: @escaping @Sendable () async throws -> (id: String, name: String),
                 login: @escaping @Sendable () async throws -> Void,
                 openURL: @escaping @Sendable (URL) -> Void,
                 avatars: AvatarCache? = nil,
-                readTeamId: @escaping @Sendable (_ permalinkHost: String?) -> String? = { _ in nil },
+                readSlackDesktopState: @escaping @Sendable () -> Data? = { nil },
                 autoSignIn: Bool = false,
                 now: @escaping @Sendable () -> Date = Date.init) {
-        self.readTeamId = readTeamId
+        self.readSlackDesktopState = readSlackDesktopState
         self.autoSignIn = autoSignIn
         self.status = signedIn ? .ok(lastCheck: .distantPast) : .signedOut
         self.gateway = gateway
@@ -126,11 +131,20 @@ import Foundation
 
     public var slackTeamId: String? { state.teamId }
 
-    /// Reads the team id from the Slack app once (kept in state.json), when a permalink names the workspace.
-    private func resolveTeamId() {
+    /// The team id for `slack://` links, kept in state.json once found. The Slack desktop file is
+    /// read once per source, off the main thread, even when it is missing
+    /// (docs/Slack desktop app.md "Team id from `root-state.json`"); the workspace is matched
+    /// again on later polls as permalinks arrive.
+    private func resolveTeamId() async {
         guard state.teamId == nil else { return }
+        if !slackDesktopStateRead {
+            slackDesktopStateRead = true
+            let read = readSlackDesktopState
+            slackDesktopState = await Task.detached(priority: .utility) { read() }.value
+        }
+        guard let slackDesktopState else { return }
         let host = state.openItems.lazy.compactMap { $0.permalink?.host }.first
-        state.teamId = readTeamId(host)
+        state.teamId = SlackDesktop.teamId(fromRootState: slackDesktopState, permalinkHost: host)
     }
 
     /// Senders shown in the list, and for a group DM another member for the back photo.
@@ -346,7 +360,7 @@ import Foundation
         do {
             for query in SlackQuery.allCases {
                 let after = PollPlan.after(query, watermarks: state.watermarks, now: pollStart)
-                let result = try await fetcher.fetch(query, selfId: selfId, after: after)
+                let result = try await fetcher.read(query, selfId: selfId, after: after)
                 state.merge(result.items)
                 state.watermarks[query] = PollPlan.advance(state.watermarks[query], read: result, pollStart: pollStart)
                 read = true
@@ -356,7 +370,7 @@ import Foundation
             throw error
         }
         state.prune()
-        resolveTeamId()
+        await resolveTeamId()
         lastCheck = now()
         status = .ok(lastCheck: lastCheck)
         showingStorage = false
@@ -399,7 +413,7 @@ import Foundation
                 return
             } catch is CancellationError {
                 return
-            } catch GatewayError.slackAuthorization(let url) {
+            } catch SlackError.slackAuthorization(let url) {
                 // The gateway enabled Slack for this client but Slack wants its own consent.
                 // Retry at the normal pace so the list fills soon after the user approves.
                 failures = 0

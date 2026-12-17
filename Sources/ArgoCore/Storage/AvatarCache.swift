@@ -4,8 +4,9 @@ import Foundation
 /// `<id>.<ext>` images and `index.json` (the photo URL, or "none", and when it was looked up).
 ///
 /// A user is looked up again after a day, or when the photo file is gone. Users with no photo
-/// (bots, Gravatar defaults, lookups that found nobody) are cached as "none" for a day too.
-/// The system sender `U00` and non-user ids are never looked up.
+/// (Gravatar defaults, a profile without one) are cached as "none" for a day too. A lookup that
+/// failed (rejected call, rate limit, no answer) changes nothing and is asked again at the next
+/// refresh. The system sender `U00` and non-user ids are never looked up.
 public actor AvatarCache {
     public struct Entry: Codable, Equatable, Sendable {
         /// The sized (72 px) photo URL; nil = no photo.
@@ -15,7 +16,7 @@ public actor AvatarCache {
         public var file: String?
     }
 
-    public typealias Lookup = @Sendable ([String]) async throws -> [String: URL?]
+    public typealias Lookup = @Sendable ([String]) async throws -> [String: AvatarLookup.Result]
 
     public static let refreshAfter: TimeInterval = 86400
     /// Gateway executes per `refresh` call, so a first run with many senders spreads over polls.
@@ -63,7 +64,7 @@ public actor AvatarCache {
     }
 
     /// Looks up and downloads what is missing or stale among `ids`. Returns the photo files.
-    /// A failed lookup leaves the entry for the next call.
+    /// A failed lookup, or a failed batch, leaves the entry for the next call.
     public func refresh(_ ids: [String]) async -> [String: URL] {
         let date = now()
         var seen = Set<String>()
@@ -77,8 +78,11 @@ public actor AvatarCache {
             let batch = Array(due[start..<min(start + CodeMode.maxParallelCalls, due.count)])
             guard let found = try? await lookup(batch) else { break }
             for id in batch {
-                guard let result = found[id] else { continue }
-                await apply(id, url: result, at: date)
+                switch found[id] {
+                case .photo(let url)?: await apply(id, url: url, at: date)
+                case .some(AvatarLookup.Result.none): await apply(id, url: nil, at: date)
+                case .failed?, nil: continue
+                }
                 changed = true
             }
         }
@@ -98,8 +102,7 @@ public actor AvatarCache {
             return
         }
         do {
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 20
+            let request = URLRequest.gateway(url, timeout: RequestTimeout.avatarDownload)
             let (data, response) = try await transport.send(request)
             switch response.statusCode {
             case 200 where !data.isEmpty:

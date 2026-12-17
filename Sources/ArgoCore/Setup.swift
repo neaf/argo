@@ -40,9 +40,9 @@ public struct SetupBackend: Sendable {
             signIn: { endpoint, beforeSave in
                 try await gateways[endpoint].auth.login(openBrowser: Gateway.openInBrowser, beforeSave: beforeSave)
             },
-            confirmSlack: { try await gateways[$0].confirmSlack() },
-            slackAnswers: { await gateways[$0].slackAnswers() },
-            whoami: { try await gateways[$0].slack.whoami().name },
+            confirmSlack: { try await SlackAccess.confirm(gateways[$0].mcp) },
+            slackAnswers: { await SlackAccess.answers(gateways.reader($0)) },
+            whoami: { try await gateways.reader($0).whoami().name },
             openURL: Gateway.openInBrowser,
             suggestions: {
                 await Task.detached(priority: .utility) {
@@ -55,14 +55,18 @@ public struct SetupBackend: Sendable {
 private final class GatewayCache: @unchecked Sendable {
     private let lock = NSLock()
     private let vault: LoginVault
-    private var gateways: [URL: Gateway] = [:]
+    private var gateways: [URL: (gateway: Gateway, reader: SlackReader)] = [:]
     init(vault: LoginVault) { self.vault = vault }
-    subscript(endpoint: URL) -> Gateway {
+    subscript(endpoint: URL) -> Gateway { entry(endpoint).gateway }
+    /// One Slack reader per endpoint, so its Slack server check runs once.
+    func reader(_ endpoint: URL) -> SlackReader { entry(endpoint).reader }
+    private func entry(_ endpoint: URL) -> (gateway: Gateway, reader: SlackReader) {
         lock.withLock {
-            if let g = gateways[endpoint] { return g }
+            if let e = gateways[endpoint] { return e }
             let g = Gateway(endpoint: endpoint, vault: vault)
-            gateways[endpoint] = g
-            return g
+            let e = (gateway: g, reader: SlackReader(tools: g.mcp))
+            gateways[endpoint] = e
+            return e
         }
     }
 }

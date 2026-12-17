@@ -14,6 +14,8 @@ Facts below come from read-only probes through a live gateway (notes kept outsid
 | `slack_read_channel` | `channel_id` (a D… id, or a user id for that DM), `oldest`, `latest`, `limit` (100 at most), `cursor` | `argo-probe` only |
 | `slack_read_thread`, `slack_list_user_channels` | | not used; `slack_list_user_channels(types: "im,mpim")` has no last-activity time, so it cannot find new DMs |
 
+Every Slack call goes through `Sources/ArgoCore/Slack/SlackReader.swift` `SlackReader` (`whoami`, `read` for one query, `avatars`, and `run` for `argo-probe read`). Before its first call a reader makes sure the gateway's Slack server is on, through `Sources/ArgoCore/Slack/SlackAccess.swift` `SlackAccess` ([MCP gateway](MCP%20gateway.md) "Switching Slack on"); setup uses `SlackAccess` too. Its errors are `SlackError` (script refused, Slack approval needed, no Slack server) and `SlackFormatError` (the result's format).
+
 Slack's server also has write tools (`send_message`, `schedule_message`, `send_message_draft` and more). Argo never calls them: every script passes a validator that allows only direct calls to `slack_mcp_slack_read_*` and `slack_mcp_slack_search_*` and refuses words that could write or evaluate code. Code: `Sources/ArgoCore/Slack/CodeMode.swift` `CodeMode.validate`.
 
 ## Who am I
@@ -41,7 +43,7 @@ Code: `Sources/ArgoCore/Slack/SlackRules.swift` `SlackRules.searchArguments`.
 | `after` | unix seconds | unix seconds | inclusive lower bound |
 | `before` | not sent | not sent | inclusive upper bound |
 | `sort`, `sort_dir` | `timestamp`, `asc` | same | oldest first |
-| `limit` | 20 | 20 | the maximum per page |
+| `limit` | 20 | 20 | the maximum per page; smaller for the rest of one read after a cut result ([MCP gateway](MCP%20gateway.md) "Truncated execute results"). `SlackReader.read` pages until no cursor or 10 pages |
 | `cursor` | from the last page | same | next page |
 | `response_format` | `detailed` | same | the block format below |
 
@@ -59,7 +61,7 @@ The sender filter `-from:<@U…>` in `filters` does work per the probe, but no r
 - Symptom: DM search with `include_bots: false` still returns hits marked `[BOT]`; one was a person's reminder sent through an assistant app. Bot-flagged DMs also come back in the mentions query.
 - Cause: unknown; the flag does not filter as its description says.
 - Workaround: none needed for Argo's rules: bot-flagged DMs are shown like any other DM. `include_bots: false` stays in the DM query.
-- Code: `SlackRules.includeBotFlaggedDMs`, `SlackRules.item`; fixtures `dms_page2.txt` (last hit) and `mentions.txt`; test `botFlaggedDMs` in `Tests/ArgoCoreTests/SlackParserTests.swift`.
+- Code: `SlackRules.includeBotFlaggedDMs`, `SlackRules.item`; fixtures `dms_page2.txt` (last hit) and `mentions.txt`; test `botFlaggedDMs` in `Tests/ArgoCoreTests/SlackTests.swift`.
 
 ## Search result format
 
@@ -104,7 +106,7 @@ A hit's text is Slack's message markup, not rendered text. Source: fixtures; [Sl
 
 ### Group DMs
 
-The group DM format is assumed, not captured: `unverified` (check: capture a real group DM hit with `argo-probe read`). Argo treats a hit as a group DM when it has a `Participants:` line with more than one other person, a channel named `#mpdm-…`, or a DM channel id that does not start with `D`. Code: `SlackParser.parseBlock`; `SlackRules.item`; test `groupDM` in `Tests/ArgoCoreTests/SlackParserTests.swift` ("format partly assumed").
+The group DM format is assumed, not captured: `unverified` (check: capture a real group DM hit with `argo-probe read`). Argo treats a hit as a group DM when it has a `Participants:` line with more than one other person, a channel named `#mpdm-…`, or a DM channel id that does not start with `D`. Code: `SlackParser.parseBlock`; `SlackRules.item`; test `groupDM` in `Tests/ArgoCoreTests/SlackTests.swift` ("format partly assumed").
 
 ## Timestamps
 
@@ -124,10 +126,11 @@ Code: `Sources/ArgoCore/Slack/AvatarLookup.swift` `AvatarLookup`; cache in [Data
 | Lookup | `slack_search_users` with `<@U…>` in both `keywords` and `natural_language_query`; a plain id finds nothing; there is no `query` argument | probe |
 | Answer | one result of about 550 characters with `Profile Pic: [Photo](https://avatars.slack-edge.com/<date>/<num>_<hash>_original.<ext>)` | probe |
 | Unknown id | rejects only its own call with `user_not_found` | probe |
+| Rejected call | `null` in its place of the batch result; Argo reads it as a failed lookup and asks again at the next refresh, never as "no photo" | `AvatarLookup.parse`; test `rejectedLookupIsRetriedAtTheNextRefresh` |
 | Batch | 4 lookups per execute with `Promise.allSettled` | probe; `CodeMode.batchScript` |
 | Photo URL | public: an unauthenticated GET answers 200 | probe |
 | Sizes | replace `_original` with `_48`, `_72`, `_192` or `_512`; `_72` is about 12 KB, `_original` about 1.2 MB | probe; `AvatarLookup.sized` |
-| No photo | a URL on another host (a Gravatar default) means the person set no Slack photo | test in `Tests/ArgoCoreTests/AvatarTests.swift` |
+| No photo | a URL on another host (a Gravatar default) means the person set no Slack photo | tests `parsesPhotosAndSizesThem`, `gravatarURLCachesNone` in `Tests/ArgoCoreTests/SlackTests.swift` |
 | Bots | no search result and no B… ids anywhere | probe |
 | System sender | `U00`, never looked up | probe; `AvatarCache.isLookupable` |
 

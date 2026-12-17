@@ -15,7 +15,7 @@ public enum SourceStatus: Equatable, Sendable { case ok(lastCheck: Date), signed
     var canSignIn: Bool { get }
     /// A downloaded profile photo for a Slack user id, if one is cached on disk.
     func avatarFile(for userId: String) -> URL?
-    /// Slack team id for `slack://` links (`SlackLinks`); nil opens the https permalink.
+    /// Slack team id for `slack://` links (`SlackDesktop`); nil opens the https permalink.
     var slackTeamId: String? { get }
     var onChange: (() -> Void)? { get set }
     /// The signed-in person's Slack name, for the menu (nil until known).

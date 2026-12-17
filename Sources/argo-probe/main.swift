@@ -48,6 +48,7 @@ let verbose = args.contains("-v")
 // The same vault as the app: a login here is stored under its own endpoint, so it never replaces
 // the app's login for another gateway.
 let gateway = Gateway(endpoint: endpoint, vault: LoginStorage.vault(paths: paths))
+let slack = SlackReader(tools: gateway.mcp)
 
 do {
     switch command {
@@ -65,7 +66,7 @@ do {
         print("signed out of \(endpoint.host ?? endpoint.absoluteString); other gateways' logins stay")
 
     case "whoami":
-        let me = try await gateway.slack.whoami()
+        let me = try await slack.whoami()
         print("\(me.name) (\(me.id))")
 
     case "fetch":
@@ -74,9 +75,9 @@ do {
             guard i + 1 < args.count, let value = Int(args[i + 1]) else { fail("--since needs a unix timestamp") }
             since = value
         }
-        let me = try await gateway.slack.whoami()
+        let me = try await slack.whoami()
         for query in SlackQuery.allCases {
-            let result = try await gateway.slack.fetch(query, selfId: me.id, after: since)
+            let result = try await slack.read(query, selfId: me.id, after: since)
             let newest = result.newest.map { String(Int($0.timeIntervalSince1970)) } ?? "-"
             let read = result.complete ? "all read" : "stopped at the page cap"
             print("\(query.rawValue): \(result.items.count) items (\(result.hits) hits, \(result.pages) pages, \(read)), newest hit \(newest)")
@@ -92,13 +93,13 @@ do {
     case "tools":
         // Runs a search script over the gateway's code-mode tool catalogue (reads tool descriptions only).
         guard args.count >= 2 else { fail("tools needs a search script") }
-        print(try await gateway.mcp.callTool("portal_codemode_search", arguments: ["code": .string(args[1])]))
+        print(try await gateway.mcp.callTool(PortalTools.search, arguments: ["code": .string(args[1])]))
 
     case "read":
         // One Slack read/search tool call, checked by the read-only whitelist. Prints the raw result.
         guard args.count >= 3, let object = try? JSONSerialization.jsonObject(with: Data(args[2].utf8)) as? [String: Any]
         else { fail("read needs a tool name (e.g. slack_read_user_profile) and a JSON object of arguments") }
-        print(try await gateway.slack.run(args[1], object.mapValues(jsonValue)))
+        print(try await slack.run(args[1], object.mapValues(jsonValue)))
 
     default:
         fail(usage)

@@ -1,13 +1,17 @@
 import Foundation
 
-/// Where "Open in Slack" goes. The Slack desktop app opens on the message only with a team id:
-/// `slack://channel?team=T…&id=<channel>&message=<ts>` (+ `thread_ts` for a thread reply).
-/// Without a team id or the app, the https permalink opens instead.
-public enum SlackLinks {
-    /// The Slack desktop app's local state; only `workspaces[].id` and `.domain` are read.
-    public static var rootStateURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Slack/storage/root-state.json")
+/// Where "Open in Slack" goes (docs/Slack desktop app.md). The Slack desktop app opens on the
+/// message only with a team id: `slack://channel?team=T…&id=<channel>&message=<ts>` (+ `thread_ts`
+/// for a thread reply). Without a team id or the app, the https permalink opens instead.
+public enum SlackDesktop {
+    /// The Slack desktop app's local state under `home`; only `workspaces[].id` and `.domain` are read.
+    public static func rootStateURL(home: URL) -> URL {
+        home.appendingPathComponent("Library/Application Support/Slack/storage/root-state.json")
+    }
+
+    /// The file's bytes, or nil when Slack is not installed or the file cannot be read.
+    public static func readRootState(home: URL) -> Data? {
+        try? Data(contentsOf: rootStateURL(home: home))
     }
 
     /// The link for one message.
@@ -26,8 +30,8 @@ public enum SlackLinks {
         return item.permalink
     }
 
-    /// The team id from the Slack app's `root-state.json`: the workspace whose domain matches the
-    /// permalink host (`<domain>.slack.com`), or the only workspace. nil when unsure.
+    /// The team id in `root-state.json`: the workspace whose domain matches the permalink host
+    /// (`<domain>.slack.com`), or the only workspace. nil when unsure.
     public static func teamId(fromRootState data: Data, permalinkHost: String?) -> String? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         let entries: [[String: Any]]
@@ -45,11 +49,5 @@ public enum SlackLinks {
             return match.id
         }
         return workspaces.count == 1 ? workspaces[0].id : nil
-    }
-
-    /// Reads the team id from the Slack app's file, if present.
-    public static func readTeamId(permalinkHost: String?, from url: URL = rootStateURL) -> String? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return teamId(fromRootState: data, permalinkHost: permalinkHost)
     }
 }

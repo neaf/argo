@@ -108,7 +108,7 @@ enum SlackText {
     }
 }
 
-/// Labels for a row: its type, who, where it was said, and when (prototype `rowHTML`).
+/// Labels for a row: its type, who, where it was said, and when.
 enum RowLabels {
     static func code(_ kind: DisplayKind) -> String {
         switch kind {
@@ -164,12 +164,12 @@ enum RowLabels {
 }
 
 /// Opening a row in Slack: the desktop app on the message when it is installed and the team id
-/// is known (`SlackLinks`), else the https permalink.
+/// is known (`SlackDesktop`, docs/Slack desktop app.md), else the https permalink.
 enum SlackLink {
     @MainActor @discardableResult
     static func open(_ item: Item, teamId: String?) -> Bool {
         let installed = URL(string: "slack://open").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) } != nil
-        guard let url = SlackLinks.url(for: item, teamId: teamId, slackAppInstalled: installed) else { return false }
+        guard let url = SlackDesktop.url(for: item, teamId: teamId, slackAppInstalled: installed) else { return false }
         return NSWorkspace.shared.open(url)
     }
 }

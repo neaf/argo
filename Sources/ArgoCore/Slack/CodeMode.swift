@@ -23,7 +23,7 @@ public enum CodeMode {
     /// content array, or null where that call rejected (one failure does not fail the others).
     public static func batchScript(tool: String, argumentsList: [[String: JSONValue]]) throws -> String {
         guard !argumentsList.isEmpty, argumentsList.count <= maxParallelCalls else {
-            throw GatewayError.forbiddenCode("batch of \(argumentsList.count) calls")
+            throw SlackError.forbiddenCode("batch of \(argumentsList.count) calls")
         }
         let calls = try argumentsList.map { arguments in
             let args = try JSONSerialization.data(withJSONObject: JSONValue.object(arguments).foundation,
@@ -40,20 +40,20 @@ public enum CodeMode {
     /// outside string literals must not name anything that writes.
     public static func validate(_ js: String) throws {
         // Template literals can run code inside `${}`; Argo's scripts never need them.
-        guard !js.contains("`") else { throw GatewayError.forbiddenCode("template literal") }
+        guard !js.contains("`") else { throw SlackError.forbiddenCode("template literal") }
         let code = stripStringLiterals(js)
         let refs = code.ranges(of: "codemode").count
         let calls = code.matches(of: #/codemode\.([A-Za-z0-9_]+)\s*\(/#)
-        guard refs == calls.count else { throw GatewayError.forbiddenCode("indirect access to codemode") }
+        guard refs == calls.count else { throw SlackError.forbiddenCode("indirect access to codemode") }
         for call in calls {
             let name = String(call.output.1)
             guard name.wholeMatch(of: #/slack_mcp_slack_(read|search)_[a-z_]+/#) != nil else {
-                throw GatewayError.forbiddenCode("tool \(name) is not a Slack read/search tool")
+                throw SlackError.forbiddenCode("tool \(name) is not a Slack read/search tool")
             }
         }
         let lowered = code.lowercased()
         for word in forbiddenWords where lowered.contains(word.lowercased()) {
-            throw GatewayError.forbiddenCode("script mentions \(word)")
+            throw SlackError.forbiddenCode("script mentions \(word)")
         }
     }
 
