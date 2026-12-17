@@ -39,6 +39,15 @@ The Command Line Tools ship these compiler plugins in `/Library/Developer/Comman
 - Workaround: `typealias ViewState<Value> = SwiftUI.State<Value>`, used as `@ViewState`, reaches the property wrapper directly. The exact compiler error is `unverified` (check: write `@State` in a view and build).
 - Code: `Sources/ArgoApp/Theme.swift` `ViewState`.
 
+## Release compiler
+
+### Crash on geometry types across modules
+
+- Symptom: `swift build -c release` stops with a `swift-frontend` crash (stack dump, then only `error: Build failed`) while compiling `ArgoApp`, at "While deserializing SIL function" of an `ArgoCore` function that builds a `CGRect`. Debug builds and tests pass.
+- Cause: `ArgoCore` used `CGRect`, `CGPoint` and `CGSize` through Foundation alone, which has the structs but not CoreGraphics' accessors, while the app sees them through CoreGraphics. The release build's cross-module optimisation (`-enable-default-cmo`) inlines the core function into the app and fails on that mismatch. That this is the exact cause is `unverified`; the crash went away with the import below.
+- Workaround: an `ArgoCore` file that uses these types imports `CoreGraphics` (geometry only; no drawing or window server). The release build is part of `scripts/bundle.sh`, so `scripts/render-check.sh` catches the crash.
+- Code: `Sources/ArgoCore/Presentation/WindowRules.swift` (imports).
+
 ## Bash 3.2
 
 ### Empty array under `set -u`

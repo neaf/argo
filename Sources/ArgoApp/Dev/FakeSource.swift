@@ -6,7 +6,7 @@ import Foundation
 /// Support: state lives in memory, photos are drawn (`Photo.sample`).
 @MainActor
 final class FakeSource: ManagedSession {
-    enum Scenario: String { case busy, few, empty, signedout }
+    typealias Scenario = LaunchMode.Scenario
 
     private(set) var status: SourceStatus
     var onChange: (() -> Void)?
@@ -32,13 +32,6 @@ final class FakeSource: ManagedSession {
     private static func photos(_ rows: [DisplayRow]) -> [String: Photo] {
         let ids = rows.flatMap { [$0.last.authorId] + $0.last.participantIds }
         return Dictionary(ids.filter { $0 != userId("Elena Duarte") }.map { ($0, Photo.sample) }) { a, _ in a }
-    }
-
-    /// Reads `--fake` and its optional scenario from the launch arguments.
-    static func scenario(fromArguments args: [String]) -> Scenario? {
-        guard let i = args.firstIndex(of: "--fake") else { return nil }
-        let next = args.indices.contains(i + 1) ? args[i + 1] : ""
-        return Scenario(rawValue: next) ?? .busy
     }
 
     init(scenario: Scenario, arrivalsEvery seconds: Double = 30, endpoint: URL = FakeSetup.listEndpoint,

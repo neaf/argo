@@ -40,8 +40,9 @@ final class AppModel {
     var launchAtLoginChoice = true
     /// The connection's host, for the menu.
     var connectionHost: String?
-    /// Applies the result step's Launch at Login choice (set by AppDelegate; nil in fake runs).
-    @ObservationIgnored var applyLaunchAtLogin: ((Bool) -> Void)?
+    /// Takes the result step's Launch at Login choice (set by AppDelegate in the live app; nil
+    /// in fake runs and renders, which never register the app).
+    @ObservationIgnored var loginItem: LoginItem?
 
     /// Bumped when the source changes, so photos that arrived on disk are picked up.
     private(set) var avatarToken = 0
@@ -206,7 +207,7 @@ final class AppModel {
 
     /// Next on the result step: Launch at Login as ticked, then the tips card.
     func setupNext() {
-        applyLaunchAtLogin?(launchAtLoginChoice)
+        loginItem?.set(launchAtLoginChoice)
         manager?.finishSetup()
         tips = .afterSetup
     }
@@ -273,7 +274,7 @@ final class AppModel {
     /// The SwiftUI animation for a change that can resize the window, or nil with Reduce Motion.
     /// It is kept as `heightMotion`, so the list's height and the panel follow the same curve.
     private func motion(_ m: Motion) -> Animation? {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+        guard !Motion.reduced else {
             heightMotion = nil
             return nil
         }

@@ -1,9 +1,8 @@
 import AppKit
-import QuartzCore
 import SwiftUI
 
 /// A timing curve shared by SwiftUI and the panel's frame, so the window's height moves with
-/// the rows instead of jumping to its new size (user, 2026-12-17).
+/// the rows instead of jumping to its new size.
 struct Motion {
     let duration: Double
     /// Cubic Bézier control points (x1, y1, x2, y2), as in CSS and `Animation.timingCurve`.
@@ -41,66 +40,9 @@ struct Motion {
         }
         return ((ay * s + by) * s + cy) * s
     }
-}
 
-/// Moves the panel's height along a `Motion`, one step per display frame, with the top edge
-/// where the panel's anchor pins it. The shadow is redrawn each step.
-@MainActor
-final class PanelHeightAnimator: NSObject {
-    private weak var panel: NSWindow?
-    private var link: CADisplayLink?
-    private var motion: Motion?
-    private var from: CGFloat = 0
-    private var to: CGFloat = 0
-    private var start: CFTimeInterval = 0
-
-    init(panel: NSWindow) { self.panel = panel }
-
-    var isRunning: Bool { link != nil }
-
-    /// Sets the panel's size: at once without a motion, else the height glides from where it
-    /// is now (also mid-way through an earlier glide).
-    func resize(to size: NSSize, motion: Motion?) {
-        guard let panel else { return }
-        let current = panel.frame.size
-        guard let motion, panel.isVisible, size.width == current.width, size.height != current.height else {
-            stop()
-            set(size)
-            return
-        }
-        self.motion = motion
-        from = current.height
-        to = size.height
-        start = CACurrentMediaTime()
-        if link == nil, let view = panel.contentView {
-            let link = view.displayLink(target: self, selector: #selector(step))
-            link.add(to: .main, forMode: .common)
-            self.link = link
-        }
-    }
-
-    private func stop() {
-        link?.invalidate()
-        link = nil
-        motion = nil
-    }
-
-    @objc private func step(_ link: CADisplayLink) {
-        guard let panel, let motion else { return stop() }
-        // Aim at the frame being prepared. SwiftUI draws its frame of the list about one display
-        // frame later than this (measured with `--bench-height`), so a shrinking window waits
-        // that frame and never cuts off the bottom; a growing one leads it, over clear pixels.
-        let t = link.targetTimestamp - start
-        let lag = to < from ? max(link.targetTimestamp - link.timestamp, 1.0 / 120) : 0
-        let h = from + (to - from) * motion.value(at: t - lag)
-        let done = t - lag >= motion.duration
-        set(NSSize(width: panel.frame.width, height: (done ? to : h).rounded()))
-        if done { stop() }
-    }
-
-    private func set(_ size: NSSize) {
-        guard let panel, size != panel.frame.size else { return }
-        panel.setFrame(NSRect(origin: panel.frame.origin, size: size), display: true)
-        panel.invalidateShadow()
-    }
+    /// The system's Reduce Motion setting, for code outside a view (the model's animations,
+    /// which also decide whether the panel glides). Views read SwiftUI's
+    /// `accessibilityReduceMotion` environment value, which follows the same setting.
+    @MainActor static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 }

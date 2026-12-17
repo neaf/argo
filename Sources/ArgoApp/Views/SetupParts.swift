@@ -340,8 +340,10 @@ struct FoundStep: View {
 /// The count's placeholder while Argo looks back: a dash that breathes slowly (1.6 s), so the
 /// screen shows it is still working. Still when the system asks for reduced motion.
 private struct PulsingDash: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if reduceMotion {
             Text("–").opacity(0.6)
         } else {
             TimelineView(.animation) { context in

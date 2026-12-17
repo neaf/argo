@@ -145,7 +145,7 @@ private struct ClickOrDrag: ViewModifier {
                     guard let s = start else { start = p; return }
                     let d = CGSize(width: p.x - s.x, height: p.y - s.y)
                     if !moving {
-                        guard hypot(d.width, d.height) >= 3 else { return }
+                        guard WindowRules.isDrag(d) else { return }
                         moving = true
                         drag?.begin()
                     }
@@ -287,6 +287,7 @@ extension View {
 /// strip's size never changes and nothing else moves.
 private struct Readout: View {
     let model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The hint shows until it starts fading; then the readout cross-fades back.
     private var hinting: Bool { model.hint.map { !$0.fading } ?? false }
@@ -302,7 +303,7 @@ private struct Readout: View {
                 .allowsHitTesting(hinting)
                 .accessibilityHidden(!hinting)
         }
-        .animation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeOut(duration: 0.15),
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15),
                    value: hinting)
         .font(Theme.mono(11))
         .monospacedDigit()

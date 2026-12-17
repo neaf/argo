@@ -55,6 +55,29 @@ struct FakeSetup: SetupBackend {
             .appendingPathComponent("argo-fake-\(ProcessInfo.processInfo.processIdentifier)/connection.json"))
     }
 
+    /// The connection manager of a `--fake` or `--fake setup` run: a connection file in the temp
+    /// folder, a login vault in memory, scripted setup. Never touches the real login,
+    /// state.json or connection.json. `scenario` nil starts at setup.
+    @MainActor
+    static func manager(scenario: FakeSource.Scenario?, found: Bool) -> ConnectionManager {
+        let connections = Self.connections
+        if scenario == nil {
+            try? FileManager.default.removeItem(at: connections.url)
+        } else {
+            try? connections.save(.companyGateway(listEndpoint))
+        }
+        let found = found ? Self.found : []
+        var first = true
+        return ConnectionManager(
+            connections: connections, vault: LoginVault(backend: MemoryBackend()),
+            makeBackend: { FakeSetup(found: found) },
+            makeSession: { endpoint, _ in
+                // The launch list shows the chosen scenario; a list after setup shows a few rows.
+                defer { first = false }
+                return FakeSource(scenario: first ? scenario ?? .few : .few, endpoint: endpoint)
+            })
+    }
+
     final class Counter: @unchecked Sendable {
         private let lock = NSLock()
         private var n = 0

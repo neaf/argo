@@ -20,7 +20,7 @@ The panel's height glides when rows come and go. AppKit sets the frame on each d
 - Symptom: while the panel shrinks, the bottom rows are cut for a frame.
 - Cause: SwiftUI draws its frame of the list about one display frame after `CADisplayLink` fires.
 - Workaround: a shrinking panel aims one frame behind (`targetTimestamp - timestamp`, at least 1/120 s); a growing panel leads, over clear pixels.
-- Code: `Sources/ArgoApp/Motion.swift` `PanelHeightAnimator.step`. Source: window-server and layer measurement (see "Measuring drawn content").
+- Code: `Sources/ArgoApp/Shell/PanelHeightAnimator.swift` `PanelHeightAnimator.step`. Source: window-server and layer measurement (see "Measuring drawn content"); Reduce Motion, fold and unfold skip the glide (`AppModel.recentHeightMotion` is nil, `Motion.reduced`).
 
 ### Content laid out at its final height
 
@@ -40,7 +40,7 @@ The panel's height glides when rows come and go. AppKit sets the frame on each d
 
 - Symptom: dragging the panel by its header jitters or runs away.
 - Cause: the panel moves under the pointer, so `DragGesture`'s translation, measured in the view, feeds back into the move.
-- Workaround: measure the drag with `NSEvent.mouseLocation` (screen points). Under 3 pt of travel is a click.
+- Workaround: measure the drag with `NSEvent.mouseLocation` (screen points). Under 3 pt of travel is a click (`WindowRules.isDrag`).
 - Code: `Sources/ArgoApp/ArgoView.swift` `ClickOrDrag`.
 
 ## View state
@@ -57,4 +57,4 @@ The panel's height glides when rows come and go. AppKit sets the frame on each d
 
 ## Measuring drawn content
 
-To see where drawn content ends, walk the window's layer tree and read each layer's `presentation()` (the on-screen value during an animation). Skip layers of class `NSViewBackingLayer`: a SwiftUI view's own backing layer spans the whole window. Source: `Sources/ArgoApp/FoldBench.swift`, `HeightBench.swift`. Window-server frames: [AppKit panel and menu bar](AppKit%20panel%20and%20menu%20bar.md) "Measuring the window".
+To see where drawn content ends, walk the window's layer tree and read each layer's `presentation()` (the on-screen value during an animation). Skip layers of class `NSViewBackingLayer`: a SwiftUI view's own backing layer spans the whole window. Sample every 4 ms on the main thread; the lowest bottom edge of a visible, panel-wide layer is where the drawn window ends, and 1 pt panel-wide layers are the rules (the status strip's top rule rides with the window's bottom edge when the layout is right). Source: layer measurement on the build Mac; the app carries no measuring code. Window-server frames: [AppKit panel and menu bar](AppKit%20panel%20and%20menu%20bar.md) "Measuring the window".

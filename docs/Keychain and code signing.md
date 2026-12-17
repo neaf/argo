@@ -94,4 +94,4 @@ The compile flag `ARGO_DEV_LOGIN_FILE` selects the file; without it the build us
 
 SwiftPM evaluates the manifest again when the variable changes, so switching between a dev and a shared build rebuilds with the right flag. Source: a scripted check (release build with `file`, then `keychain`, then unset, then `file` again; `argo-probe --login-storage` printed `file`, `keychain`, `keychain`, `file`).
 
-`Argo --login-storage` and `argo-probe --login-storage` print `file` or `keychain` and exit before reading any file. `bundle.sh` runs both on the binaries it built, and stops when either names the other storage. Code: `Sources/ArgoApp/AppDelegate.swift` `applicationDidFinishLaunching`; `Sources/argo-probe/main.swift`.
+`Argo --login-storage` and `argo-probe --login-storage` print `file` or `keychain` and exit before reading any file. `bundle.sh` runs both on the binaries it built, and stops when either names the other storage. Code: `Sources/ArgoCore/Session/LaunchMode.swift` `LaunchMode.parse` (the flag wins over every other), `Sources/ArgoApp/AppDelegate.swift` `applicationDidFinishLaunching`; `Sources/argo-probe/main.swift`.
