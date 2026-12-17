@@ -9,7 +9,7 @@ Argo's window content is SwiftUI inside an `NSHostingView`. The same views also 
 - Symptom: an offscreen PNG shows an empty area where the window shows the list or the setup address field.
 - Cause: `ImageRenderer` cannot draw views that SwiftUI backs with AppKit views: `ScrollView` (an `NSScrollView`) and `TextField` (an `NSTextField`).
 - Workaround: an `offscreen` environment value. When set, the list renders the first screenful as a plain clipped `VStack`, and the address field renders as a `Text` with the same content and placeholder.
-- Code: `Sources/ArgoApp/ItemList.swift` `ItemList.scroller`; `Sources/ArgoApp/Views/SetupCard.swift` `AddressField` (its `offscreen` branch); `Sources/ArgoApp/Dev/RenderCommand.swift`. That the scroll view draws empty is `unverified` (check: remove the `offscreen` branch and render).
+- Code: `Sources/ArgoApp/Views/ItemList.swift` `ItemList.scroller`; `Sources/ArgoApp/Views/SetupCard.swift` `AddressField` (its `offscreen` branch); `Sources/ArgoApp/Dev/RenderCommand.swift`. That the scroll view draws empty is `unverified` (check: remove the `offscreen` branch and render).
 
 ## Panel height glide
 
@@ -27,33 +27,44 @@ The panel's height glides when rows come and go. AppKit sets the frame on each d
 - Symptom: mid-glide, the status strip at the bottom sits off the panel's bottom edge.
 - Cause: a SwiftUI view laid out at its ideal size ends where its final layout ends, not where the panel's frame is this tick.
 - Workaround: the `PanelFill` layout places the content at the panel's real height and a clear sibling at the content's ideal size; `onGeometryChange` on the sibling gives the size the panel fits to. A `Spacer(minLength: 0)` above the status strip takes the extra height.
-- Code: `Sources/ArgoApp/ArgoView.swift` `PanelFill`, `ArgoWindow`.
+- Code: `Sources/ArgoApp/Views/ArgoRoot.swift` `PanelFill`, `ArgoWindow`.
 
 ### Scroller flash on removal
 
 - Symptom: removing a row makes every row narrow and relayout for a moment.
 - Cause: during a removal the content and the window shrink a frame apart, and the scroll view shows its scroller for that frame, which takes width from the rows.
 - Workaround: `.scrollIndicators(.never)` unless the content is taller than the list's maximum height plus 1 pt.
-- Code: `Sources/ArgoApp/ItemList.swift` `ItemList.scroller`.
+- Code: `Sources/ArgoApp/Views/ItemList.swift` `ItemList.scroller`.
 
 ## Dragging the panel
 
 - Symptom: dragging the panel by its header jitters or runs away.
 - Cause: the panel moves under the pointer, so `DragGesture`'s translation, measured in the view, feeds back into the move.
 - Workaround: measure the drag with `NSEvent.mouseLocation` (screen points). Under 3 pt of travel is a click (`WindowRules.isDrag`).
-- Code: `Sources/ArgoApp/ArgoView.swift` `ClickOrDrag`.
+- Code: `Sources/ArgoApp/Views/HeaderBar.swift` `ClickOrDrag`.
+
+### A cancelled press leaves its start behind
+
+- Symptom: after a press that SwiftUI cancelled, the next click on the header drags the panel at once.
+- Cause: a cancelled `DragGesture` does not call `onEnded`, so the press's start point stays stored: `unverified` (check: start a press on the header, switch apps with ⌘Tab before releasing, then click the header again).
+- Workaround: every `onChanged` that comes with a mouse-down (`NSApp.currentEvent?.type == .leftMouseDown`) ends a drag left open and starts the measure over. That the first `onChanged` of a press runs while the mouse-down is the current event is `unverified` (check: log the event type in `onChanged`).
+- Code: `Sources/ArgoApp/Views/HeaderBar.swift` `ClickOrDrag.reset`.
+
+## Reduce Motion
+
+Views read SwiftUI's `accessibilityReduceMotion` environment value: the row's arrival marks, the Sightline mark, the status strip's hint fade, the folded bar's hover, the scroll to a new row and the "N new below" line. Code outside a view (the model's row animations, which also decide whether the panel glides) reads `NSWorkspace.accessibilityDisplayShouldReduceMotion` through `Motion.reduced`. Both follow the same system setting ([`accessibilityReduceMotion`](https://developer.apple.com/documentation/swiftui/environmentvalues/accessibilityreducemotion)). Code: `Sources/ArgoApp/Views/` (each view's `reduceMotion`), `Sources/ArgoApp/Model/ReduceMotion.swift`.
 
 ## View state
 
-- `@State` is a macro in the current SDK; the Command Line Tools have no SwiftUI macro plugin, so views use the `ViewState` alias of `SwiftUI.State` ([Command Line Tools toolchain](Command%20Line%20Tools%20toolchain.md) "Macro plugins"). Code: `Sources/ArgoApp/Theme.swift` `ViewState`.
-- A `State` initial value passed in `init` (`State(initialValue:)`) is used only when SwiftUI first creates the view; later inits with another value keep the stored one. A row's arrival highlight is seeded this way, which covers only a newly created row; a row already shown keeps its view, so a conversation that gets another message would not light up again. Workaround: every arrival carries a generation (`ListPresenter.Arrival.generation`), and the row replays its highlight in `onChange` of it. Source: [SwiftUI `State` documentation](https://developer.apple.com/documentation/swiftui/state); test `anUpdatedConversationBumpsItsArrivalGeneration` in `Tests/ArgoCoreTests/PresenterTests.swift` covers the generation; the replay on screen is `unverified` (check: `--fake few`, wait for a message in a listed conversation, and watch the row light up). Code: `Sources/ArgoApp/ItemRow.swift` `ItemRow.init`, `ItemRow.replay`.
+- `@State` is a macro in the current SDK; the Command Line Tools have no SwiftUI macro plugin, so views use the `ViewState` alias of `SwiftUI.State` ([Command Line Tools toolchain](Command%20Line%20Tools%20toolchain.md) "Macro plugins"). Code: `Sources/ArgoApp/Views/Theme.swift` `ViewState`.
+- A `State` initial value passed in `init` (`State(initialValue:)`) is used only when SwiftUI first creates the view; later inits with another value keep the stored one. A row's arrival highlight is seeded this way, which covers only a newly created row; a row already shown keeps its view, so a conversation that gets another message would not light up again. Workaround: every arrival carries a generation (`ListPresenter.Arrival.generation`), and the row replays its highlight in `onChange` of it. Source: [SwiftUI `State` documentation](https://developer.apple.com/documentation/swiftui/state); test `anUpdatedConversationBumpsItsArrivalGeneration` in `Tests/ArgoCoreTests/PresenterTests.swift` covers the generation; the replay on screen is `unverified` (check: `--fake few`, wait for a message in a listed conversation, and watch the row light up). Code: `Sources/ArgoApp/Views/ItemRow.swift` `ItemRow.init`, `ItemRow.replay`.
 
 ### `onPreferenceChange` isolation
 
 - Symptom: the compiler rejects main-actor state changes inside `onPreferenceChange`.
 - Cause: in this SDK its closure is not main-actor isolated: `unverified` (check: remove `MainActor.assumeIsolated` and read the compiler diagnostic).
 - Workaround: wrap the closure body in `MainActor.assumeIsolated`.
-- Code: `Sources/ArgoApp/ItemList.swift` `ItemList.body`.
+- Code: `Sources/ArgoApp/Views/ItemList.swift` `ItemList.body`.
 
 ## Measuring drawn content
 

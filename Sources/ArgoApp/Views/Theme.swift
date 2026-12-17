@@ -2,13 +2,14 @@ import AppKit
 import ArgoCore
 import SwiftUI
 
-/// Colours and type from prototype/cockpit.html (:root variables): the user's Slack sidebar green,
-/// Slack's cyan badge, and three type colours tuned to read on the green. One theme only.
+/// Colours, type and geometry of the window's one dark theme: the green of Slack's sidebar,
+/// Slack's cyan badge, and three type colours tuned to read on the green.
 enum Theme {
     static let panel = Color(hex: 0x2E654F)
     static let panel2 = Color(hex: 0x285A46)
     static let rule = Color(hex: 0x3E735E)
     static let ruleStrong = Color(hex: 0x568B78)
+    /// A lit button's fill (the same value as `ruleStrong`).
     static let tile = Color(hex: 0x568B78)
     static let ink = Color.white
     static let ink2 = Color(hex: 0xE1EDE7)
@@ -22,15 +23,33 @@ enum Theme {
     static let badgeInk = Color(hex: 0x15353F)
     static let ok = Color(hex: 0x5BE38F)
     static let bad = Color(hex: 0xFF6B60)
-    /// `color-mix(in srgb, --bad 13%, --panel)`.
+    /// `bad` mixed 13% into `panel` (sRGB), precomputed: the banner's fill.
     static let bannerBad = Color(hex: 0x496651)
-    /// `color-mix(in srgb, --bad 35%, --panel)`: the setup alert's edge.
+    /// `bad` mixed 35% into `panel` (sRGB), precomputed: the setup alert's edge.
     static let alertEdge = Color(hex: 0x776755)
     static let shadowColor = Color(hex: 0x04140E)
     static let edge = Color(hex: 0x041810).opacity(0.55)
 
+    // Geometry. The tips card draws its leader lines from these too.
+
     static let width: CGFloat = 372
     static let radius: CGFloat = 10
+    /// The header and the folded bar; the panel keeps at least this much on screen.
+    static let headerHeight: CGFloat = 40
+    static let headerLeading: CGFloat = 14
+    static let headerTrailing: CGFloat = 12
+    /// The Sightline mark, and the header's fold dash beside it.
+    static let markSize: CGFloat = 18
+    static let rowInsets = EdgeInsets(top: 12, leading: 14, bottom: 13, trailing: 10)
+    /// A row's two action buttons: side and the gap between them.
+    static let actionSize: CGFloat = 26
+    static let actionGap: CGFloat = 4
+    /// The padding around the tips card's content.
+    static let cardPadding: CGFloat = 14
+    /// A status strip cell; its text sits 1 pt low.
+    static let stripCellInsets = EdgeInsets(top: 7, leading: 12, bottom: 6, trailing: 12)
+    /// A row counts as in view once it reaches this far past the list's edge.
+    static let seenMargin: CGFloat = 12
 
     static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight)
@@ -48,8 +67,10 @@ enum Theme {
     }
 }
 
+
 /// The Command Line Tools ship no SwiftUI macro plugin, so the `@State` macro of the
-/// newer SDKs cannot expand here. A typealias reaches the underlying property wrapper.
+/// newer SDKs cannot expand here. A typealias reaches the underlying property wrapper
+/// (docs/Command Line Tools toolchain.md "No `@State`").
 typealias ViewState<Value> = SwiftUI.State<Value>
 
 extension Color {
@@ -70,7 +91,7 @@ extension EnvironmentValues {
     }
 }
 
-/// `.btn`: outlined button on the green (Sign in, Undo).
+/// Outlined button on the green (Sign in, setup).
 struct OutlineButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         StyleBody(configuration: configuration)
@@ -97,29 +118,8 @@ struct OutlineButtonStyle: ButtonStyle {
     }
 }
 
-/// `.icon-btn`: borderless 24 pt button that lights up with the Slack tile colour.
-struct TileButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        StyleBody(configuration: configuration)
-    }
 
-    private struct StyleBody: View {
-        let configuration: Configuration
-        @ViewState private var hovering = false
-
-        var body: some View {
-            configuration.label
-                .foregroundStyle(hovering ? Theme.ink : Theme.ink2)
-                .frame(width: 24, height: 24)
-                .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(hovering || configuration.isPressed ? Theme.tile : .clear))
-                .contentShape(Rectangle())
-                .onHover { hovering = $0 }
-        }
-    }
-}
-
-/// `.act`: the 26 pt outlined row actions. `done` inverts to white on hover.
+/// A row's outlined action buttons. `done` inverts to white on hover.
 struct RowActionStyle: ButtonStyle {
     var done = false
 
@@ -139,7 +139,7 @@ struct RowActionStyle: ButtonStyle {
             let ink: Color = lit ? (done ? Theme.panel : Theme.ink) : (done ? Theme.ink : Theme.ink2)
             configuration.label
                 .foregroundStyle(ink)
-                .frame(width: 26, height: 26)
+                .frame(width: Theme.actionSize, height: Theme.actionSize)
                 .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(fill))
                 .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(border, lineWidth: 1))
                 .contentShape(Rectangle())
@@ -148,7 +148,7 @@ struct RowActionStyle: ButtonStyle {
     }
 }
 
-/// Slack's round cyan badge with a dark number (`.badge`).
+/// Slack's round cyan badge with a dark number.
 struct CountBadge: View {
     let count: Int
     var size: CGFloat = 11.5
@@ -165,7 +165,7 @@ struct CountBadge: View {
     }
 }
 
-/// The status lamp: a 7 pt square with a soft ring (`.lamp`).
+/// The status lamp: a 7 pt square with a soft ring.
 struct Lamp: View {
     let ok: Bool
     var ring = true

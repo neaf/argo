@@ -1,5 +1,4 @@
 import AppKit
-import ArgoCore
 import SwiftUI
 
 /// A path drawn in SVG view-box units, scaled to fit its frame.
@@ -19,7 +18,7 @@ struct VectorIcon: Shape {
 
 func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
 
-/// The cockpit prototype's inline SVG glyphs, path for path.
+/// The window's small line glyphs, in 12 or 10 pt view boxes.
 enum Glyph {
     static let check = VectorIcon(viewBox: CGSize(width: 12, height: 12)) { p in
         p.move(to: pt(2.5, 6.3)); p.addLine(to: pt(4.8, 8.5)); p.addLine(to: pt(9.5, 3.5))
@@ -43,7 +42,8 @@ enum Glyph {
     }
 }
 
-/// Sightline mark geometry (view box 16×16).
+/// Sightline mark geometry (view box 16×16): the one shape for the window's mark, the menu-bar
+/// icon and the tips card's drawn menu bar.
 enum SightlineGeometry {
     static let corners = VectorIcon(viewBox: CGSize(width: 16, height: 16)) { p in
         p.move(to: pt(2, 5.4)); p.addLine(to: pt(2, 2)); p.addLine(to: pt(5.4, 2))
@@ -108,28 +108,23 @@ struct Sightline: View {
     }
 }
 
-/// Menu-bar rendering of the Sightline mark: one colour, template image.
+/// Menu-bar rendering of the Sightline mark: one colour, template image, drawn from
+/// `SightlineGeometry`. The empty frame's stroke is 1.2 units here, 1.3 in the window.
 enum SightlineImage {
     static func make(on: Bool) -> NSImage {
         let size: CGFloat = 18
+        // Flipped, so the context's y runs down like the geometry's view box.
         let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
-            let s = rect.width / 16
-            func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x * s, y: y * s) }
-            let corners = NSBezierPath()
-            for seg in [[p(2, 5.4), p(2, 2), p(5.4, 2)], [p(10.6, 2), p(14, 2), p(14, 5.4)],
-                        [p(14, 10.6), p(14, 14), p(10.6, 14)], [p(5.4, 14), p(2, 14), p(2, 10.6)]] {
-                corners.move(to: seg[0]); corners.line(to: seg[1]); corners.line(to: seg[2])
-            }
-            corners.lineWidth = (on ? 1.6 : 1.2) * s
-            corners.lineCapStyle = .square
-            NSColor.black.setStroke()
-            corners.stroke()
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.addPath(SightlineGeometry.corners.path(in: rect).cgPath)
+            ctx.setLineWidth((on ? 1.6 : 1.2) * rect.width / 16)
+            ctx.setLineCap(.square)
+            ctx.setStrokeColor(NSColor.black.cgColor)
+            ctx.strokePath()
             if on {
-                let d = NSBezierPath()
-                d.move(to: p(8, 4.6)); d.line(to: p(11.4, 8)); d.line(to: p(8, 11.4)); d.line(to: p(4.6, 8))
-                d.close()
-                NSColor.black.setFill()
-                d.fill()
+                ctx.addPath(SightlineGeometry.diamond.path(in: rect).cgPath)
+                ctx.setFillColor(NSColor.black.cgColor)
+                ctx.fillPath()
             }
             return true
         }

@@ -37,7 +37,7 @@ The Command Line Tools ship these compiler plugins in `/Library/Developer/Comman
 - Symptom: `@State` does not compile in a view.
 - Cause: in the current SDK `@State` is a macro, and the SwiftUI macro plugin is missing.
 - Workaround: `typealias ViewState<Value> = SwiftUI.State<Value>`, used as `@ViewState`, reaches the property wrapper directly. The exact compiler error is `unverified` (check: write `@State` in a view and build).
-- Code: `Sources/ArgoApp/Theme.swift` `ViewState`.
+- Code: `Sources/ArgoApp/Views/Theme.swift` `ViewState`.
 
 ## Release compiler
 

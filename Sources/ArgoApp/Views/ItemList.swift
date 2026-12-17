@@ -14,10 +14,13 @@ private struct ContentHeight: PreferenceKey {
 }
 
 /// The scrolling list of rows, with the "1 new below" line. No selection: actions are buttons.
+/// A plain `VStack`, not a lazy one: the list's height is measured from all its rows, and the
+/// list stays at about 200 rows (one per DM conversation).
 struct ItemList: View {
     let model: AppModel
 
     @Environment(\.offscreen) private var offscreen
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var frames: [DisplayRow.ID: CGRect] = [:]
     @ViewState private var contentHeight: CGFloat
 
@@ -50,29 +53,41 @@ struct ItemList: View {
                         model.listContentHeight = value
                     }
                 }
+                // A taller viewport can bring rows into view without moving any row.
+                .onChange(of: viewport) { markVisibleSeen() }
+                // The lines' own animation, kept on the overlays so a change of the unseen rows
+                // never animates the list's frame.
                 .overlay(alignment: .bottom) {
-                    let below = outOfView(below: true)
-                    if let first = below.first {
-                        NewLine(count: below.count, below: true) { scroll(proxy, to: first, anchor: .bottom) }
-                            .padding(.bottom, 8)
-                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    ZStack {
+                        let below = outOfView(below: true)
+                        if let first = below.first {
+                            NewLine(count: below.count, below: true) { scroll(proxy, to: first, anchor: .bottom) }
+                                .padding(.bottom, 8)
+                                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        }
                     }
+                    .animation(lineMotion, value: model.presenter.unseen)
                 }
                 .overlay(alignment: .top) {
-                    let above = outOfView(below: false)
-                    if let first = above.first {
-                        NewLine(count: above.count, below: false) { scroll(proxy, to: first, anchor: .top) }
-                            .padding(.top, 8)
-                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    ZStack {
+                        let above = outOfView(below: false)
+                        if let first = above.first {
+                            NewLine(count: above.count, below: false) { scroll(proxy, to: first, anchor: .top) }
+                                .padding(.top, 8)
+                                .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
                     }
+                    .animation(lineMotion, value: model.presenter.unseen)
                 }
-                .animation(.easeOut(duration: 0.2), value: model.presenter.unseen)
         }
     }
 
+    private var lineMotion: Animation? { reduceMotion ? nil : .easeOut(duration: 0.2) }
+
     @ViewBuilder private var scroller: some View {
         if offscreen {
-            // ImageRenderer cannot draw NSScrollView: render the first screenful plainly.
+            // ImageRenderer cannot draw NSScrollView: render the first screenful plainly
+            // (docs/SwiftUI rendering.md "`ImageRenderer` skips AppKit-backed views").
             rows.frame(height: viewport > 0 ? viewport : nil, alignment: .top).clipped()
         } else {
             // No scroller while the rows fit: during a row's removal the content and the window
@@ -107,23 +122,25 @@ struct ItemList: View {
 
     private func outOfView(below: Bool) -> [DisplayRow.ID] {
         guard viewport > 0 else { return [] }
+        let margin = Theme.seenMargin
         return model.presenter.unseen.filter { id in
             guard let f = frames[id] else { return false }
-            return below ? f.minY > viewport - 12 : f.maxY < 12
+            return below ? f.minY > viewport - margin : f.maxY < margin
         }
     }
 
     private func markVisibleSeen() {
         guard viewport > 0 else { return }
+        let margin = Theme.seenMargin
         let seen = model.presenter.unseen.filter { id in
             guard let f = frames[id] else { return false }
-            return f.minY <= viewport - 12 && f.maxY >= 12
+            return f.minY <= viewport - margin && f.maxY >= margin
         }
         if !seen.isEmpty { model.markSeen(seen) }
     }
 
     private func scroll(_ proxy: ScrollViewProxy, to id: DisplayRow.ID, anchor: UnitPoint) {
-        withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(id, anchor: anchor) }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) { proxy.scrollTo(id, anchor: anchor) }
     }
 }
 

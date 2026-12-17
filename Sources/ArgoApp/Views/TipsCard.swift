@@ -10,23 +10,27 @@ struct TipAnchors: PreferenceKey {
 }
 
 extension View {
-    func tipAnchor(_ id: String) -> some View {
-        anchorPreference(key: TipAnchors.self, value: .bounds) { [id: $0] }
+    /// Publishes this view's bounds under `id` for the tips card's lines; nil publishes nothing.
+    func tipAnchor(_ id: String?) -> some View {
+        anchorPreference(key: TipAnchors.self, value: .bounds) { anchor in id.map { [$0: anchor] } ?? [:] }
     }
 }
 
 /// The tips card: five labels, each tied by a thin line to its control. The menu-bar tips point
 /// at Argo's icon in a drawn menu bar (the app can't know where its real icon sits); the others
-/// at the header's fold mark and one real row's buttons.
+/// at the header's fold dash and one real row's buttons, from their published bounds.
 struct TipsCard: View {
     let model: AppModel
 
-    /// Lanes, in points from the window's left edge: where each vertical line runs.
+    /// Lanes, in points from the window's left edge: where each vertical line runs. They keep
+    /// each label clear of its line; the lines themselves follow the controls' bounds.
     static let iconLane = MenuBarSketch.iconMidX
-    static let dashLane = Theme.width - 12 - 9            // header padding, 18 pt mark frame
-    static let openLane = Theme.width - 14 - 1 - 8 - 13   // card padding, box edge, row padding, half a button
-    static let doneLane = Theme.width - 14 - 1 - 8 + 6    // right of the Mark addressed button
-    static let labelLeft: CGFloat = 14
+    /// The header's fold dash: centred in its mark-sized frame at the header's trailing edge.
+    static let dashLane = Theme.width - Theme.headerTrailing - Theme.markSize / 2
+    /// The card's row: its Open in Slack button's centre, and 6 pt right of its buttons.
+    static let openLane = Theme.width - Theme.cardPadding - Theme.rowInsets.trailing - Theme.actionSize / 2
+    static let doneLane = Theme.width - Theme.cardPadding - Theme.rowInsets.trailing + 6
+    static let labelLeft: CGFloat = Theme.cardPadding
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -49,9 +53,8 @@ struct TipsCard: View {
             Tip(id: "icon2", title: "Right-click or Option-click it", text: "Opens the Argo menu.", lane: Self.iconLane)
             let row = model.rows.first ?? Self.sampleRow
             ItemRow(row: row, model: model, preview: model.preview(for: row), arrival: nil, isLast: true,
-                    onOpen: {}, onDone: {})
+                    anchorsActions: true, onOpen: {}, onDone: {})
                 .allowsHitTesting(false)  // the row is real, but its buttons do nothing here
-                .tipAnchor("row")
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.ruleStrong, lineWidth: 1))
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .padding(.top, 40)
@@ -65,7 +68,7 @@ struct TipsCard: View {
             }
             .padding(.top, 28)
         }
-        .padding(14)
+        .padding(Theme.cardPadding)
         .frame(width: Theme.width, alignment: .leading)
     }
 
@@ -85,14 +88,14 @@ struct MenuBarSketch: View {
     static let height: CGFloat = 24
     /// Trailing space after Argo's icon: Wi-Fi, battery, clock and the gaps between them.
     static let afterIcon: CGFloat = 12 + 16 + 12 + 25 + 12 + 58 + 10
-    /// The icon's centre, in points from the window's left edge (the card's padding is 14 pt).
-    static let iconMidX: CGFloat = Theme.width - 14 - afterIcon - 9
+    /// The icon's centre, in points from the window's left edge.
+    static let iconMidX: CGFloat = Theme.width - Theme.cardPadding - afterIcon - Theme.markSize / 2
 
     var body: some View {
         HStack(spacing: 0) {
             Color.clear.frame(width: 44)
             MenuMark()
-                .frame(width: 18, height: 18)
+                .frame(width: Theme.markSize, height: Theme.markSize)
                 .tipAnchor("menuIcon")
             Color.clear.frame(width: 12)  // the same gap as between Wi-Fi and battery
             Image(systemName: "wifi")
@@ -124,7 +127,7 @@ private struct MenuMark: View {
     var body: some View {
         ZStack {
             SightlineGeometry.corners
-                .stroke(style: StrokeStyle(lineWidth: 1.6 * 18 / 16, lineCap: .square))
+                .stroke(style: StrokeStyle(lineWidth: 1.6 * Theme.markSize / 16, lineCap: .square))
             SightlineGeometry.diamond
         }
     }
@@ -203,14 +206,13 @@ struct TipLines: View {
             let lx = dash.midX.rounded() + 0.5
             out.append(Route(points: [CGPoint(x: lx, y: dash.maxY - 2), CGPoint(x: lx, y: e.y), e]))
         }
-        if let row = r("row") {
-            // ItemRow's buttons: 26 pt, 8 pt from the row's right edge, the first 9 pt from its top.
-            let done = CGRect(x: row.maxX - 8 - 26, y: row.minY + 9, width: 26, height: 26)
-            let open = done.offsetBy(dx: 0, dy: 30)
+        if let open = r("open-button") {
             if let e = end("open") {
                 let lx = open.midX.rounded() + 0.5
                 out.append(Route(points: [CGPoint(x: lx, y: open.maxY), CGPoint(x: lx, y: e.y), e]))
             }
+        }
+        if let done = r("done-button") {
             if let e = end("done") {
                 let lane = (done.maxX + 6).rounded() + 0.5
                 let y = done.midY.rounded() + 0.5

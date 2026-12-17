@@ -28,7 +28,7 @@ final class PanelPlacement {
 
     /// Visible frames, the screen with the menu bar first.
     private var screens: [CGRect] { NSScreen.screens.map(\.visibleFrame) }
-    private var headerHeight: CGFloat { HeaderBar<EmptyView>.height }
+    private var headerHeight: CGFloat { Theme.headerHeight }
 
     /// To where the user dragged the header last, or the default on the menu-bar screen.
     func dock() {

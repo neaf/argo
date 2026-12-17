@@ -119,7 +119,7 @@ enum RenderCommand {
 
     private static func render(_ model: AppModel, _ name: String, hover: Bool, into dir: URL) -> Bool {
         // The folded bars drawn on their own, so they pin at the top-right like the panel does.
-        let root: AnyView = model.showsPill ? AnyView(PillView(model: model, previewHover: hover).fixedSize())
+        let root: AnyView = model.showsPill ? AnyView(FoldedBar(model: model, previewHover: hover).fixedSize())
                                             : AnyView(ArgoRoot(model: model))
         let view = root
             // Same pinning as the panel: every state at the window's top-right corner.
