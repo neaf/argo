@@ -53,7 +53,7 @@ struct TipsCard: View {
                 .tipAnchor("row")
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.ruleStrong, lineWidth: 1))
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .padding(.top, 12)
+                .padding(.top, 20)
                 .padding(.bottom, 2)
                 .accessibilityHidden(true)
             Tip(id: "open", title: "Open in Slack", text: "Opens the message in Slack.", lane: Self.openLane)
@@ -62,6 +62,7 @@ struct TipsCard: View {
             Actions(note: "Show Tips in the menu opens this again.") {
                 Button("Show my list", action: model.closeTips).buttonStyle(PrimaryButtonStyle())
             }
+            .padding(.top, 8)
         }
         .padding(14)
         .frame(width: Theme.width, alignment: .leading)
