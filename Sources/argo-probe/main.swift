@@ -32,7 +32,7 @@ if args.contains("--login-storage") {
     print(LoginStorage.kindName)
     exit(0)
 }
-var endpoint = ConnectionStore().load()?.endpoint
+var endpoint = ConnectionStore(url: ArgoPaths.live().connection).load()?.endpoint
 if let i = args.firstIndex(of: "--gateway") {
     guard i + 1 < args.count, let url = GatewayAddress.parse(args[i + 1]) else { fail("--gateway needs an address") }
     endpoint = url
@@ -68,10 +68,11 @@ do {
             since = value
         }
         let me = try await gateway.slack.whoami()
-        for query in SlackRules.Query.allCases {
+        for query in SlackQuery.allCases {
             let result = try await gateway.slack.fetch(query, selfId: me.id, after: since)
-            let newest = result.items.map(\.ts).max { (Double($0) ?? 0) < (Double($1) ?? 0) } ?? "-"
-            print("\(query.rawValue): \(result.items.count) items (\(result.hits) hits, \(result.pages) pages), newest ts \(newest)")
+            let newest = result.newest.map { String(Int($0.timeIntervalSince1970)) } ?? "-"
+            let read = result.complete ? "all read" : "stopped at the page cap"
+            print("\(query.rawValue): \(result.items.count) items (\(result.hits) hits, \(result.pages) pages, \(read)), newest hit \(newest)")
             if verbose {
                 for item in result.items {
                     let preview = item.text.replacingOccurrences(of: "\n", with: " ").prefix(80)

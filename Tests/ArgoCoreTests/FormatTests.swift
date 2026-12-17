@@ -5,15 +5,19 @@ import Testing
 /// Pins the files Argo writes today, so a change of format is a decision, not an accident. The
 /// fixtures are fictional copies of each file's current shape (see `docs/Data files.md`).
 @Suite struct FormatTests {
-    @Test func stateVersion2Loads() throws {
+    /// Today's file is version 2: it is read once, bound to the current connection and the Slack
+    /// user it names, with both queries starting from its single watermark, then saved as version 3.
+    @Test func stateVersion2Loads() async throws {
         let dir = TempDir()
         defer { dir.remove() }
         let url = dir.file("state.json")
         try fixtureData("state-v2", "json").write(to: url)
+        let endpoint = URL(string: "https://mcp-gateway.northwind.example/mcp")!
+        let file = StateFile(url: url)
 
-        let state = Store(url: url).load()
+        let load = await file.load(owner: ConnectionOwner(endpoint: endpoint))
 
-        var expected = ArgoState()
+        var expected = ListState(owner: ConnectionOwner(endpoint: endpoint, userId: "UFAKE01"))
         expected.openItems = [
             Item(channelId: "DFAKE01", channelName: nil, ts: "1765910000.000300", threadTs: nil, kind: .dm,
                  authorId: "UFAKE02", authorName: "Maya Okafor", participants: [], participantIds: [],
@@ -26,16 +30,20 @@ import Testing
         ]
         expected.addressed = ["CFAKE01:1765900000.000100": Date(timeIntervalSince1970: 1765900000)]
         expected.dmAddressedUpTo = ["DFAKE02": "1765890000.000200"]
-        expected.watermark = Date(timeIntervalSince1970: 1765920100)
-        expected.selfId = "UFAKE01"
+        expected.watermarks = [.mentions: Date(timeIntervalSince1970: 1765920100),
+                               .dms: Date(timeIntervalSince1970: 1765920100)]
         expected.selfName = "Ada Quill"
         expected.teamId = "TFAKE01"
 
-        #expect(state == expected)
+        #expect(load == .loaded(expected))
         #expect(FileManager.default.fileExists(atPath: url.path))  // read in place, not set aside
+        // The same user signing in keeps the list; another user's sign-in would set it aside.
+        #expect(await StateFile(url: url).load(owner: ConnectionOwner(endpoint: endpoint, userId: "UFAKE01")) == .loaded(expected))
 
-        try Store(url: url).save(state)
-        #expect(Store(url: url).load() == expected)
+        try await file.save(expected)
+        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+        #expect(object?["version"] as? Int == 3)
+        #expect(await file.load(owner: ConnectionOwner(endpoint: endpoint)) == .loaded(expected))
     }
 
     @Test func connectionFileShape() throws {

@@ -1,7 +1,7 @@
 import Foundation
 
-/// How Argo reaches Slack, as the person set it up. Saved on the Mac, never in the code (R20).
-/// Only a company MCP gateway for now (D-setup-7); another kind would be a new case.
+/// How Argo reaches Slack, as the person set it up. Saved on the Mac, never in the code.
+/// Only an MCP gateway for now; another kind would be a new case.
 public enum Connection: Codable, Equatable, Sendable {
     case companyGateway(URL)
 
@@ -15,15 +15,12 @@ public enum Connection: Codable, Equatable, Sendable {
     public var host: String { endpoint.host ?? endpoint.absoluteString }
 }
 
-/// `~/Library/Application Support/Argo/connection.json`, next to state.json (argo-probe reads it too).
+/// `connection.json` (docs/Data files.md "Connection"), next to state.json; argo-probe reads it
+/// too. The path comes from `ArgoPaths`; there is no default, so tests never reach the real file.
 public struct ConnectionStore: Sendable {
     public let url: URL
 
-    public init(url: URL = ConnectionStore.defaultURL) { self.url = url }
-
-    public static var defaultURL: URL {
-        Store.defaultURL.deletingLastPathComponent().appendingPathComponent("connection.json")
-    }
+    public init(url: URL) { self.url = url }
 
     public func load() -> Connection? {
         guard let data = try? Data(contentsOf: url) else { return nil }

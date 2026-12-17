@@ -173,7 +173,7 @@ private final class GatewayCache: @unchecked Sendable {
     private var approvalURL: URL?
     private var task: Task<Void, Never>?
 
-    public init(backend: SetupBackend, connections: ConnectionStore = ConnectionStore(),
+    public init(backend: SetupBackend, connections: ConnectionStore,
                 address: String = "", isChange: Bool = false) {
         self.backend = backend
         self.connections = connections

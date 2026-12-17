@@ -1,7 +1,7 @@
 import ArgoCore
 import Foundation
 
-/// Sample data for UI work (`--fake [busy|few|empty|signedout]`), from prototype/cockpit.html.
+/// Sample data for UI work (`--fake [busy|few|empty|signedout]`).
 /// All names and text are fictional. Never touches the network, the Keychain or Application
 /// Support: state lives in memory, photos are drawn (`SamplePortraits`).
 @MainActor
@@ -12,7 +12,7 @@ final class FakeSource: ItemSource, SamplePortraits {
     var onChange: (() -> Void)?
     var rows: [DisplayRow] { state.rows }
 
-    private var state = ArgoState()
+    private var state = ListState()
     private var last: AddressedAction?
     private var arrivalIndex = 0
     private var arrivals: Task<Void, Never>?
@@ -55,7 +55,7 @@ final class FakeSource: ItemSource, SamplePortraits {
         startArrivals(every: 30)
     }
 
-    /// Everyone has a drawn portrait except the prototype's `nophoto` person.
+    /// Everyone has a drawn portrait except one person, to show the initials fallback.
     func hasSamplePortrait(_ userId: String) -> Bool {
         userId != Self.userId("Elena Duarte")
     }
@@ -79,7 +79,7 @@ final class FakeSource: ItemSource, SamplePortraits {
         onChange?()
     }
 
-    // MARK: Sample data (prototype FEW, MORE and ARRIVALS)
+    // MARK: Sample data
 
     struct Template {
         let kind: ItemKind

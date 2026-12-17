@@ -14,9 +14,20 @@ import Testing
         let result = try await client.fetch(.dms, selfId: fixtureSelfId, after: 100)
         #expect(result.pages == 2)
         #expect(result.hits == 15)
+        #expect(result.complete)
+        #expect(result.newest == result.items.map(\.date).max())
         #expect(result.items.count == (SlackRules.includeBotFlaggedDMs ? 15 : 14))
         #expect(tools.toolNames == ["portal_list_servers", "portal_codemode_execute", "portal_codemode_execute"])
         #expect(tools.scripts.allSatisfy { (try? CodeMode.validate($0)) != nil })
+    }
+
+    @Test func stopsAtTenPagesAndSaysSo() async throws {
+        let page1 = try fixture("dms_page1")  // always offers a next page
+        let tools = StubTools { name, _ in name == "portal_list_servers" ? serverListEnabled : page1 }
+        let result = try await SlackClient(tools: tools).fetch(.dms, selfId: fixtureSelfId, after: 100)
+        #expect(result.pages == SlackClient.maxPages)
+        #expect(!result.complete)
+        #expect(result.newest != nil)
     }
 
     @Test func halvesPageSizeWhenTruncated() async throws {

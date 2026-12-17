@@ -113,7 +113,7 @@ The group DM format is assumed, not captured: `unverified` (check: capture a rea
 | Message `ts` | decimal string, `seconds.microseconds` | Slack's search tool description (probe) |
 | `after`, `before` | unix seconds, inclusive | Slack's search tool description (probe) |
 
-How far the search index lags behind live Slack is `unverified` (check: post a test DM to yourself from another account and poll the DM query every 10 s until it appears). Argo reads from 120 s before its last watermark to cover a short lag. Code: `Sources/ArgoCore/Poller.swift` `Poller.overlap`.
+How far the search index lags behind live Slack is `unverified` (check: post a test DM to yourself from another account and poll the DM query every 10 s until it appears). Argo reads each search from 120 s before its own watermark to cover a short lag. Code: `Sources/ArgoCore/List/PollPlan.swift` `PollPlan.overlap`.
 
 ## Profile photos
 

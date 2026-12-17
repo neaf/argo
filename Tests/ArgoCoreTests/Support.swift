@@ -33,6 +33,55 @@ struct TempDir: Sendable {
 
 let fixtureSelfId = "UWK1DEGZD8P"
 
+/// A fictional gateway endpoint that owns the test lists.
+let testEndpoint = URL(string: "https://gw.example/mcp")!
+
+/// A channel mention (or thread mention) at unix time `ts`, all fictional.
+func item(_ ts: Double, channel: String = "C1", kind: ItemKind = .channelMention) -> Item {
+    Item(channelId: channel, channelName: "#c", ts: String(format: "%.6f", ts), threadTs: nil, kind: kind,
+         authorId: "U2", authorName: "Lars Vane", participants: [], date: Date(timeIntervalSince1970: ts),
+         text: "hi", permalink: nil)
+}
+
+/// A DM (`D…`) or group DM (`G…`) message from `author`, all fictional.
+func dm(_ ts: Double, channel: String = "D1", author: String = "U2", name: String = "Lars Vane",
+        group: [(String, String)] = []) -> Item {
+    Item(channelId: channel, channelName: nil, ts: String(format: "%.6f", ts), threadTs: nil,
+         kind: group.isEmpty ? .dm : .groupDM, authorId: author, authorName: name,
+         participants: group.map(\.1), participantIds: group.map(\.0),
+         date: Date(timeIntervalSince1970: ts), text: "msg \(ts)", permalink: nil)
+}
+
+/// Query stub: by default each query reads all of `result` that belongs to it (DMs to `dms`,
+/// mentions to `mentions`) in one complete page; `reads` overrides a query's answer.
+final class StubFetcher: ItemFetching, @unchecked Sendable {
+    private let lock = NSLock()
+    var result: [Item] = []
+    var reads: [SlackQuery: QueryRead] = [:]
+    var error: Error?
+    private var calls: [(SlackQuery, Int)] = []
+
+    func fetch(_ query: SlackQuery, selfId: String, after: Int) async throws -> QueryRead {
+        try lock.withLock {
+            calls.append((query, after))
+            if let error { throw error }
+            if let read = reads[query] { return read }
+            let items = result.filter { $0.isDirect == (query == .dms) }
+            return QueryRead(items: items, complete: true, newest: items.map(\.date).max(), hits: items.count, pages: 1)
+        }
+    }
+
+    /// The `after` values asked, per query, in order.
+    func afters(_ query: SlackQuery) -> [Int] { lock.withLock { calls.filter { $0.0 == query }.map(\.1) } }
+}
+
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func bump() { lock.withLock { count += 1 } }
+}
+
 /// Wraps a `results` markdown string the way the gateway does.
 func executeText(results: String, pagination: String = "End of results - No more pages available.\n") -> String {
     let inner = try! JSONSerialization.data(withJSONObject: ["results": results, "pagination_info": pagination])

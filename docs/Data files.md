@@ -14,19 +14,24 @@ Everything Argo writes on the Mac. All files are JSON written atomically (a temp
 
 ## State
 
-`state.json`, version 2. Code: `Sources/ArgoCore/Store.swift` `ArgoState`, `Store`.
+`state.json`, version 3. Code: `Sources/ArgoCore/List/ListState.swift` `ListState` (the content), `Sources/ArgoCore/Storage/StateFile.swift` `StateFile` (reading and writing, off the main thread), `Sources/ArgoCore/Storage/ArgoPaths.swift` `ArgoPaths` (the folder).
 
 | Key | Type | Meaning |
 |---|---|---|
-| `version` | number | `2` |
+| `version` | number | `3` |
+| `owner` | object: `endpoint` (string), `userId` (string, optional) | the gateway endpoint and the Slack user the list belongs to |
 | `openItems` | array of Item | messages waiting, oldest first |
 | `addressed` | object: message id → date | mentions marked addressed, kept so a later read never brings them back |
 | `dmAddressedUpTo` | object: channel id → ts string | per DM conversation, the newest message the person addressed; only a later message brings the conversation back |
-| `watermark` | date | where the last complete read ended |
-| `selfId`, `selfName` | string | the Slack user the state belongs to |
-| `teamId` | string | Slack team id for `slack://` links ([Slack desktop app](Slack%20desktop%20app.md)) |
+| `watermarks` | object: `mentions`, `dms` → date | per search, where its next read starts (minus 120 s) |
+| `selfName` | string, optional | the Slack user's name, for the menu |
+| `teamId` | string, optional | Slack team id for `slack://` links ([Slack desktop app](Slack%20desktop%20app.md)) |
 
-A message id is `<channel id>:<ts>`. Addressed ids and points older than the watermark minus 7 days are dropped.
+A message id is `<channel id>:<ts>`. Addressed ids and points older than the oldest watermark minus 7 days are dropped.
+
+A search that read all its hits moves its watermark to the time its poll started. A search that stopped at the 10-page cap moves it only to the newest hit it read, so the next poll continues from there. Code: `Sources/ArgoCore/List/PollPlan.swift` `PollPlan`.
+
+The list belongs to one owner. A file whose `owner.endpoint` is not the current connection, or whose `owner.userId` is another Slack user than the one signed in, moves to `state.set-aside-<unix time>.json` and Argo starts a new list. A file whose owner has no `userId` yet takes the first user that signs in.
 
 Item:
 
@@ -43,7 +48,17 @@ Item:
 | `text` | string | the message in Slack markup |
 | `permalink` | string, optional | the https permalink |
 
-A file with no `version` key is the first format; Argo converts it on load. A file that does not decode moves to `state.unreadable-<unix time>.json` in the same folder and Argo starts with an empty list; the file is never deleted.
+Older and newer files:
+
+| File on disk | What Argo does |
+|---|---|
+| version 2 | reads it once: both watermarks take its single `watermark`, the owner is the current endpoint and its `selfId`; the next save writes version 3. Its other keys are as above, with `selfId` in place of `owner`; items may lack `participantIds` |
+| no `version` key (the first format), or version 1 | not converted: moved to `state.unreadable-<unix time>.json` |
+| version 4 or higher | left untouched; Argo keeps the list in memory, saves nothing and says so in the status |
+| does not decode | moved to `state.unreadable-<unix time>.json`; Argo starts with an empty list |
+| cannot be read (for example no permission) | left untouched; Argo saves nothing and says so in the status |
+
+A file moved aside is never deleted. When the name is taken, `-2`, `-3`… is added before `.json`. A failed save shows in the status and the list goes on in memory.
 
 ## Connection
 

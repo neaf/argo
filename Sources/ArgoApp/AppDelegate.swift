@@ -151,7 +151,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var isFake = false
     private var live: LiveSource?
-    private var connections: ConnectionStore { isFake ? fakeConnections : ConnectionStore() }
+    /// The real data folder; read only on the live paths, never in `--fake` or `--render-png` runs.
+    private lazy var paths = ArgoPaths.live()
+    private var connections: ConnectionStore { isFake ? fakeConnections : ConnectionStore(url: paths.connection) }
     private lazy var fakeConnections = FakeSetup.connections
     private var fakeFound = FakeSetup.found
 
@@ -162,8 +164,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.use(FakeSource(scenario: .few))
             return
         }
-        live?.stop()
-        let source = LiveSource(gateway: Gateway(endpoint: connection.endpoint))
+        live?.close()  // the replaced list stops and never writes the state file again
+        let source = LiveSource(gateway: Gateway(endpoint: connection.endpoint), paths: paths)
         live = source
         model.use(source)
         source.start()  // polls with the stored login; signed out it opens the sign-in once by itself

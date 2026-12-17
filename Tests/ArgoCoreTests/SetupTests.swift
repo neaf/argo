@@ -177,7 +177,7 @@ private func portalStub(path: String = "/mcp", tools: [String] = ["portal_list_s
         let logins = Counter()
         let url = tempURL("state.json")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let source = LiveSource(fetcher: StubFetcher(), store: Store(url: url), signedIn: true,
+        let source = LiveSource(endpoint: testEndpoint, fetcher: StubFetcher(), stateFile: StateFile(url: url), signedIn: true,
                                 whoami: { ("U1", "Ada Quill") }, login: { logins.bump() },
                                 openURL: { _ in }, autoSignIn: true)
         await source.signOut()

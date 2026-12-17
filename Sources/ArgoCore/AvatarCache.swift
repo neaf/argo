@@ -1,6 +1,6 @@
 import Foundation
 
-/// Profile photos on disk, keyed by Slack user id, in `~/Library/Application Support/Argo/avatars/`:
+/// Profile photos on disk, keyed by Slack user id, in `ArgoPaths.avatars` (docs/Data files.md "Avatars"):
 /// `<id>.<ext>` images and `index.json` (the photo URL, or "none", and when it was looked up).
 ///
 /// A user is looked up again after a day, or when the photo file is gone. Users with no photo
@@ -20,11 +20,6 @@ public actor AvatarCache {
     public static let refreshAfter: TimeInterval = 86400
     /// Gateway executes per `refresh` call, so a first run with many senders spreads over polls.
     public static let maxBatchesPerRefresh = 5
-
-    public static var defaultDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Argo/avatars", isDirectory: true)
-    }
 
     private let directory: URL
     private let lookup: Lookup

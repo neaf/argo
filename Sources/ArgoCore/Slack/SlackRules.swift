@@ -1,9 +1,8 @@
 import Foundation
 
-/// Argo's rules for turning search hits into items (requirements R1, R4, R5).
+/// Argo's rules for turning search hits into items: mentions of the user and DMs to the user,
+/// never the user's own messages.
 public enum SlackRules {
-    public enum Query: String, Sendable, CaseIterable { case mentions, dms }
-
     /// Whether DMs the search flags `[BOT]` show. The DM query already asks Slack for
     /// `include_bots: false`; this decides what happens to the `[BOT]` hits that still come back
     /// (one seen was a person's reminder sent through an assistant app). `false` hides them.
@@ -33,8 +32,8 @@ public enum SlackRules {
                     permalink: hit.permalink)
     }
 
-    /// Search arguments, per gateway.md "Queries" (including its gotchas).
-    public static func searchArguments(_ query: Query, selfId: String, after: Int, limit: Int,
+    /// Search arguments (docs/Slack through the gateway.md "Search arguments", including its quirks).
+    public static func searchArguments(_ query: SlackQuery, selfId: String, after: Int, limit: Int,
                                        cursor: String?) -> [String: JSONValue] {
         var args: [String: JSONValue] = [
             "natural_language_query": "",

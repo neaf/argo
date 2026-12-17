@@ -7,12 +7,12 @@ public protocol ToolCalling: Sendable {
 
 extension MCPClient: ToolCalling {}
 
-public struct QueryResult: Sendable {
-    public var query: SlackRules.Query
-    public var items: [Item]
-    public var hits: Int
-    public var pages: Int
+/// Reads one query since a date. `SlackClient` in the app, a stub in tests.
+public protocol ItemFetching: Sendable {
+    func fetch(_ query: SlackQuery, selfId: String, after: Int) async throws -> QueryRead
 }
+
+extension SlackClient: ItemFetching {}
 
 /// Read-only Slack access through `portal_codemode_execute`.
 public actor SlackClient {
@@ -36,7 +36,7 @@ public actor SlackClient {
         return try await tools.callTool(Self.executeTool, arguments: ["code": .string(js)])
     }
 
-    /// Profile photo URLs for up to four user ids in one execute (gateway.md "Avatars").
+    /// Profile photo URLs for up to four user ids in one execute (docs/Slack through the gateway.md "Profile photos").
     /// A missing key means that lookup failed and should be retried; `.none` means no photo.
     public func avatarURLs(for ids: [String]) async throws -> [String: URL?] {
         let args = ids.map(AvatarLookup.arguments)
@@ -53,24 +53,29 @@ public actor SlackClient {
         try SlackParser.parseProfile(try await run("slack_read_user_profile", ["response_format": "detailed"]))
     }
 
-    /// All pages of one query since `after` (unix seconds, inclusive).
-    public func fetch(_ query: SlackRules.Query, selfId: String, after: Int) async throws -> QueryResult {
+    /// The pages of one query since `after` (unix seconds, inclusive), up to `maxPages`.
+    /// `complete` is false when the cap stopped it with a next page still offered.
+    public func fetch(_ query: SlackQuery, selfId: String, after: Int) async throws -> QueryRead {
         var cursor: String?
         var items: [Item] = []
+        var newest: Double?
         var hits = 0
         var pages = 0
         repeat {
             let page = try await searchPage(query, selfId: selfId, after: after, cursor: cursor)
             pages += 1
             hits += page.hits.count
+            // Own messages count too: the search read past them, sorted by time.
+            for ts in page.hits.compactMap({ Double($0.ts) }) { newest = max(newest ?? ts, ts) }
             items += page.hits.compactMap { SlackRules.item(from: $0, selfId: selfId) }
             cursor = page.nextCursor
         } while cursor != nil && pages < Self.maxPages
-        return QueryResult(query: query, items: items, hits: hits, pages: pages)
+        return QueryRead(items: items, complete: cursor == nil, newest: newest.map(Date.init(timeIntervalSince1970:)),
+                         hits: hits, pages: pages)
     }
 
     /// The gateway cuts execute results at about 8k tokens; on a cut, halve the page size and retry.
-    private func searchPage(_ query: SlackRules.Query, selfId: String, after: Int, cursor: String?) async throws -> SearchPage {
+    private func searchPage(_ query: SlackQuery, selfId: String, after: Int, cursor: String?) async throws -> SearchPage {
         while true {
             let args = SlackRules.searchArguments(query, selfId: selfId, after: after, limit: limit, cursor: cursor)
             do {
