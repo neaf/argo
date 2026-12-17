@@ -72,7 +72,7 @@ struct TipsCard: View {
     }()
 }
 
-/// A drawn corner of the macOS menu bar, with Argo's icon highlighted, for the two menu-bar tips
+/// A drawn corner of the macOS menu bar, with Argo's icon, for the two menu-bar tips
 /// to point at. Faded at its left and inset in the card, so it reads as a picture, not a real bar.
 struct MenuBarSketch: View {
     static let height: CGFloat = 24
@@ -84,14 +84,9 @@ struct MenuBarSketch: View {
     var body: some View {
         HStack(spacing: 0) {
             Color.clear.frame(width: 44)
-            ZStack {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color.white.opacity(0.17))
-                    .frame(width: 26, height: 20)
-                MenuMark()
-                    .frame(width: 18, height: 18)
-            }
-            .frame(width: 26)
+            MenuMark()
+                .frame(width: 18, height: 18)
+                .frame(width: 26)
             .tipAnchor("menuIcon")
             Color.clear.frame(width: 4)
             Image(systemName: "wifi")
