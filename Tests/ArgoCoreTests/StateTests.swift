@@ -92,9 +92,10 @@ final class StubFetcher: ItemFetching, @unchecked Sendable {
     }
 
     @Test func backoffGrowsAndCaps() {
-        #expect(Poller.delay(afterFailures: 0) == 45)
-        #expect(Poller.delay(afterFailures: 1) == 90)
-        #expect(Poller.delay(afterFailures: 2) == 180)
+        #expect(Poller.delay(afterFailures: 0) == 180)
+        #expect(Poller.delay(afterFailures: 1) == 360)
+        #expect(Poller.delay(afterFailures: 2) == 720)
+        #expect(Poller.delay(afterFailures: 3) == 900)
         #expect(Poller.delay(afterFailures: 20) == 900)
     }
 }
