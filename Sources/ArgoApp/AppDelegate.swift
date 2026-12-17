@@ -110,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 model = AppModel(source: FakeSource.fromArguments(args)!)
                 model.connectionHost = "mcp-gateway.example.com"
             }
-        } else if let connection = connections.loadOrMigrate(credentials: { try? KeychainCredentialStore().load() }) {
+        } else if let connection = connections.loadOrMigrate(credentials: { try? LoginStorage.store.load() }) {
             // Set up before (or a login from a build without setup): the list starts at once, and
             // a login that stopped working opens the sign-in by itself (R14).
             model = AppModel(source: IdleSource())
@@ -162,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var address = ""
         if isChange {
             address = connections.load()?.endpoint.absoluteString ?? ""
-        } else if !isFake, let unfinished = (try? KeychainCredentialStore().load())?.resource {
+        } else if !isFake, let unfinished = (try? LoginStorage.store.load())?.resource {
             address = unfinished.absoluteString  // a setup that signed in but did not finish
         }
         let flow = SetupFlow(backend: isFake ? FakeSetup.backend(found: fakeFound) : .live(), connections: connections,

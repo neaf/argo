@@ -13,7 +13,7 @@ public struct Gateway: Sendable {
     public var hasCredentials: Bool { ((try? store.load()) ?? nil) != nil }
 
     public init(endpoint: URL,
-                store: CredentialStore = KeychainCredentialStore(),
+                store: CredentialStore = LoginStorage.store,
                 transport: HTTPTransport = URLSessionTransport()) {
         self.endpoint = endpoint
         self.store = store

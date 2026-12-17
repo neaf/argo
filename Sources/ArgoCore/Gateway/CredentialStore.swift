@@ -84,6 +84,62 @@ public struct KeychainCredentialStore: CredentialStore {
     }
 }
 
+/// The login as a private JSON file, for local development builds only: without an Apple Team ID
+/// the keychain ties an item to the exact build, so every rebuild would prompt. Folder 0700, file
+/// 0600, written atomically; the permissions are set again on every write.
+public struct FileCredentialStore: CredentialStore {
+    public let url: URL
+
+    public init(url: URL) { self.url = url }
+
+    public func load() throws -> Credentials? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try JSONDecoder().decode(Credentials.self, from: Data(contentsOf: url))
+    }
+
+    public func save(_ credentials: Credentials) throws {
+        let fm = FileManager.default
+        let folder = url.deletingLastPathComponent()
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        let data = try JSONEncoder().encode(credentials)
+        // Created 0600 before any byte lands, then renamed over the old file in one step.
+        let temp = folder.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
+        guard fm.createFile(atPath: temp.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw GatewayError.oauth("login file write failed")
+        }
+        guard rename(temp.path, url.path) == 0 else {
+            try? fm.removeItem(at: temp)
+            throw GatewayError.oauth("login file write failed (\(errno))")
+        }
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    public func delete() throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.removeItem(at: url)
+    }
+}
+
+/// Where this build keeps the login, fixed at build time. `scripts/bundle.sh` (a dev build) and
+/// debug builds define `ARGO_DEV_LOGIN_FILE` and use the file; `scripts/bundle.sh --shared`
+/// does not, and checks that the binary holds no file path. A dev build never reads the keychain:
+/// that read would prompt.
+public enum LoginStorage {
+    #if ARGO_DEV_LOGIN_FILE
+    public static let usesFile = true
+    public static var store: CredentialStore {
+        // Longer than 15 bytes on purpose: stored as plain text in the binary, which is what
+        // `bundle.sh --shared` looks for.
+        FileCredentialStore(url: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Argo/dev-login.json"))
+    }
+    #else
+    public static let usesFile = false
+    public static var store: CredentialStore { KeychainCredentialStore() }
+    #endif
+}
+
 /// For tests and `--fake` runs.
 public final class MemoryCredentialStore: CredentialStore, @unchecked Sendable {
     private let lock = NSLock()

@@ -10,7 +10,9 @@ let package = Package(
         .executable(name: "Argo", targets: ["ArgoApp"]),
     ],
     targets: [
-        .target(name: "ArgoCore"),
+        // Debug builds keep the login in a file (see LoginStorage); release builds get it only from
+        // `scripts/bundle.sh` without `--shared`.
+        .target(name: "ArgoCore", swiftSettings: [.define("ARGO_DEV_LOGIN_FILE", .when(configuration: .debug))]),
         .executableTarget(name: "argo-probe", dependencies: ["ArgoCore"]),
         .executableTarget(name: "ArgoApp", dependencies: ["ArgoCore"]),
         .testTarget(
