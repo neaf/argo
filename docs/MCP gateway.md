@@ -6,7 +6,7 @@ Examples use the fictional host `gateway.example`.
 
 ## Portal tools
 
-`tools/list` on the gateway returns only portal tools. Source: a live `tools/list` capture (kept in the private notes); `portal_list_servers` and the toggle tools also in `Sources/ArgoCore/Slack/SlackClient.swift` `SlackClient.ensureSlackServerEnabled`.
+`tools/list` on the gateway returns only portal tools. Source: a live `tools/list` capture (kept in the private notes). Code: the names, the server list parse and the toggle are all in `Sources/ArgoCore/Gateway/PortalTools.swift` `PortalTools`.
 
 | Tool | Arguments | Answer | Argo's use |
 |---|---|---|---|
@@ -16,9 +16,9 @@ Examples use the fictional host `gateway.example`.
 | `portal_codemode_search` | `code` | JSON | list upstream tools (`await codemode.tools()` gives `[{name, description, inputSchema}]`); used by hand only |
 | `portal_codemode_execute` | `code`: `async () => { … }` | the function's return value as JSON text | every Slack read |
 
-The Slack server's id is `slack-mcp`. Its line in `portal_list_servers` reads `- Slack MCP (slack-mcp): ✓ enabled`. Argo treats a line with `✓` or ending in ` enabled` as on, any other line with `(slack-mcp):` as off, and no such line as "this gateway has no Slack". The wording of the off line is `unverified`: the tests use `✗ disabled` as a guess (check: `portal_list_servers` on a login with Slack switched off). Code: `Sources/ArgoCore/Slack/SlackClient.swift` `SlackClient.serverState`.
+The Slack server's id is `slack-mcp`. Its line in `portal_list_servers` reads `- Slack MCP (slack-mcp): ✓ enabled`. Argo treats a line with `✓` or ending in ` enabled` as on, any other line with `(slack-mcp):` as off, and no such line as "this gateway has no Slack". The wording of the off line is `unverified`: the tests use `✗ disabled` as a guess (check: `portal_list_servers` on a login with Slack switched off). Code: `PortalTools.serverState`.
 
-Argo checks after sign-in that `tools/list` holds `portal_codemode_execute` and `portal_list_servers`. Code: `Sources/ArgoCore/Gateway/Gateway.swift` `Gateway.confirmSlack`.
+Argo checks after sign-in that `tools/list` holds `portal_codemode_execute` and `portal_list_servers`, reading every page of it ("MCP transport" below). Code: `PortalTools.offersCodeMode`; `Sources/ArgoCore/Gateway/Gateway.swift` `Gateway.confirmSlack`.
 
 Whether a fresh OAuth client starts with `slack-mcp` on or off is `unverified` (check: a first `argo-probe login` with a new client, then `portal_list_servers`).
 
@@ -27,7 +27,7 @@ Whether a fresh OAuth client starts with `slack-mcp` on or off is `unverified` (
 - Symptom: after switching `slack-mcp` on, Slack reads still fail, or the server is off again.
 - Cause: the toggle may answer with an https link to Slack's own consent page; Slack answers only after the person approves there. The tool toggles rather than sets, so a second call can switch the server off again.
 - Workaround: toggle at most once per check. Take the first `https://…` in the toggle's answer as the consent link and open it. While the consent page is open, only re-read `portal_list_servers` and call the profile tool; never toggle again.
-- Code: `Sources/ArgoCore/Slack/SlackClient.swift` `SlackClient.ensureSlackServerEnabled`; `Sources/ArgoCore/Gateway/Gateway.swift` `Gateway.slackAnswers`.
+- Code: `PortalTools.toggle`, `PortalTools.consentLink`; callers `Sources/ArgoCore/Gateway/Gateway.swift` `Gateway.confirmSlack`, `Gateway.slackAnswers` and `Sources/ArgoCore/Slack/SlackClient.swift` `SlackClient.ensureSlackServerEnabled`.
 
 ## Code mode execute
 
@@ -50,7 +50,22 @@ Whether the portal can expose Slack tools directly, outside code mode, is `unver
 
 ## Address check before sign-in
 
-Setup checks a typed address before it opens a browser. Code: `Sources/ArgoCore/Gateway/Gateway.swift` `Gateway.check`, `Gateway.probe`.
+Setup checks a typed address before it opens a browser. Code: `Sources/ArgoCore/Gateway/AddressCheck.swift` `AddressCheck.check`, `AddressCheck.probe`; tested with stubs in `Tests/ArgoCoreTests/GatewayTests.swift`.
+
+### Address rules
+
+Before the check, the typed text must be an address Argo will keep. Code: `Sources/ArgoCore/Gateway/GatewayAddress.swift` `GatewayAddress.parse`.
+
+| Typed | Result |
+|---|---|
+| a bare host such as `gateway.example/mcp` | `https://` is added |
+| spaces or newlines around it | trimmed |
+| upper-case host | lowercased |
+| a `#fragment` | dropped |
+| inner spaces, another scheme (`ftp://`), a host without a dot other than `localhost` | refused |
+| `http://` to any host but `localhost`, e.g. `http://gateway.example` | refused: the bearer token would travel in clear text |
+| `http://localhost:8080/mcp` | kept, for a gateway on the same Mac |
+| a user or password part, e.g. `https://user:pw@gateway.example` | refused: it is a secret, and the address is saved in `connection.json` and shown in setup |
 
 | Step | Request | A gateway answers |
 |---|---|---|
@@ -60,7 +75,7 @@ Setup checks a typed address before it opens a browser. Code: `Sources/ArgoCore/
 
 Source: live capture of step 1 (private notes); steps 2 and 3 from `Sources/ArgoCore/Gateway/OAuthClient.swift` `OAuthClient.issuer`, `OAuthClient.metadata` and stub tests in `Tests/ArgoCoreTests/GatewayTests.swift`.
 
-Argo checks only that the challenge starts with `Bearer`; it builds the protected-resource URL itself and does not read `resource_metadata`. There is no OpenID Connect discovery fallback. A bare host (no path) is also tried at `<origin>/mcp`, the usual MCP path. A host that answers but fails a step is "not an MCP gateway"; no answer at all is "unreachable". Address check requests time out after 10 s.
+Argo checks only that the challenge starts with `Bearer`; it builds the protected-resource URL itself and does not read `resource_metadata`. There is no OpenID Connect discovery fallback. A bare host (no path) is also tried at `<origin>/mcp`, the usual MCP path. A host that answers but fails a step is "not an MCP gateway"; no answer at all is "unreachable". The unauthenticated `initialize` times out after 10 s, the metadata requests after 30 s. The metadata is read with a throwaway OAuth client that keeps its login in memory, so the check never writes a login.
 
 ## OAuth sign-in
 
@@ -117,10 +132,10 @@ Streamable HTTP, JSON-RPC 2.0. Code: `Sources/ArgoCore/Gateway/MCPClient.swift` 
 
 | Message or header | Fields | Meaning |
 |---|---|---|
-| `initialize` | `protocolVersion: "2025-06-18"`, `capabilities: {}`, `clientInfo: {name: "argo", version}` | opens a session |
+| `initialize` | `protocolVersion: "2025-06-18"`, `capabilities: {}`, `clientInfo: {name: "argo", version}` | opens a session; the address check sends the same params (`MCPClient.initializeParams`) |
 | `notifications/initialized` | none | sent once after `initialize` |
 | `tools/call` | `name`, `arguments` | answer `result.content[]` of `{type: "text", text}`; `isError: true` marks a tool error |
-| `tools/list` | `cursor` for later pages | `result.tools[]` with `name` |
+| `tools/list` | `cursor` for later pages | `result.tools[]` with `name`; `result.nextCursor` while more pages follow |
 | `Accept` | `application/json, text/event-stream` | the server may answer either |
 | `Authorization` | `Bearer <access token>` | every request |
 | `Mcp-Session-Id` | from the server's answer | echoed on every later request |
@@ -132,5 +147,8 @@ Streamable HTTP, JSON-RPC 2.0. Code: `Sources/ArgoCore/Gateway/MCPClient.swift` 
 | JSON object or array | takes the message whose `id` matches |
 | 401 | refreshes the token once and retries; a second 401 means signed out |
 | 404 on a request that carried a session id | the session expired: initialize again once and retry |
+| 404 on `notifications/initialized` | the new session dropped at once: one more `initialize` and notification; a second 404 ends the call with an HTTP 404 error, and the next call opens a fresh session |
 
-Requests time out after 90 s. The meaning of 404 with a session id follows the MCP specification's streamable HTTP transport, version `2025-06-18`; this reading is `unverified` (check: the "Session Management" part of the MCP specification, streamable HTTP transport).
+One session per client: callers that arrive while `initialize` is still running wait for it and share its session, so two first calls at once send one `initialize` (`MCPClient.ensureSession`). `tools/list` is read page by page while `nextCursor` is set, up to 20 pages (`MCPClient.maxToolPages`), so portal tools on a later page are found. Tested with stubs in `Tests/ArgoCoreTests/MCPTests.swift`.
+
+MCP requests time out after 90 s. Every request in `Sources/ArgoCore/Gateway/` is built with `URLRequest.gateway` and one of the timeouts in `RequestTimeout` (`Sources/ArgoCore/Gateway/HTTP.swift`): 10 s for the address check, 30 s for OAuth, 90 s for MCP. None falls back to URLSession's 60 s default. The meaning of 404 with a session id follows the MCP specification's streamable HTTP transport, version `2025-06-18`; this reading is `unverified` (check: the "Session Management" part of the MCP specification, streamable HTTP transport).

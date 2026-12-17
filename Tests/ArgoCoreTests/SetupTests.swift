@@ -2,80 +2,8 @@ import Foundation
 import Testing
 @testable import ArgoCore
 
-private struct OfflineTransport: HTTPTransport {
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.cannotFindHost) }
-}
-
 private func tempURL(_ name: String) -> URL {
     FileManager.default.temporaryDirectory.appendingPathComponent("argo-test-\(UUID().uuidString)/\(name)")
-}
-
-/// A gateway that answers like the code-mode portal: 401 to strangers, OAuth metadata, tools.
-private func portalStub(path: String = "/mcp", tools: [String] = ["portal_list_servers", "portal_codemode_execute"],
-                        servers: String = serverListEnabled, toggleReply: String = "done") -> StubTransport {
-    StubTransport { req in
-        switch req.url!.path {
-        case "/.well-known/oauth-protected-resource\(path)":
-            return (200, [:], json(["authorization_servers": ["https://gw.example"]]))
-        case "/.well-known/oauth-authorization-server":
-            return (200, [:], json(["authorization_endpoint": "https://gw.example/authorize",
-                                    "token_endpoint": "https://gw.example/token",
-                                    "registration_endpoint": "https://gw.example/register"]))
-        case path:
-            guard req.value(forHTTPHeaderField: "Authorization") != nil else {
-                return (401, ["WWW-Authenticate": "Bearer realm=\"OAuth\""], Data())
-            }
-            let body = bodyJSON(req)
-            let id = body["id"] ?? 0
-            let ok = { (result: Any) in (200, ["Content-Type": "application/json"], json(["jsonrpc": "2.0", "id": id, "result": result])) }
-            switch body["method"] as? String {
-            case "initialize": return ok(["protocolVersion": "2025-06-18"])
-            case "tools/list": return ok(["tools": tools.map { ["name": $0] }])
-            case "tools/call":
-                let name = (body["params"] as? [String: Any])?["name"] as? String
-                let text = name == "portal_list_servers" ? servers : toggleReply
-                return ok(["content": [["type": "text", "text": text]]])
-            default: return (202, [:], Data())
-            }
-        default:
-            return (404, [:], Data())
-        }
-    }
-}
-
-@Suite struct ConnectionTests {
-    @Test func addressFieldAcceptsHostsAndFullAddresses() {
-        #expect(GatewayAddress.parse("mcp.example.com")?.absoluteString == "https://mcp.example.com")
-        #expect(GatewayAddress.parse("  https://MCP.example.com/mcp \n")?.absoluteString == "https://mcp.example.com/mcp")
-        #expect(GatewayAddress.parse("not an address") == nil)
-        #expect(GatewayAddress.parse("ftp://mcp.example.com") == nil)
-        #expect(GatewayAddress.parse("intranet") == nil)
-    }
-
-    @Test func checkFindsAnMCPServerAndItsSignIn() async {
-        #expect(await Gateway.check(mcpURL, transport: portalStub()) == .ok(mcpURL))
-        // A bare host also tries /mcp.
-        #expect(await Gateway.check(URL(string: "https://gw.example")!, transport: portalStub()) == .ok(mcpURL))
-    }
-
-    @Test func checkTellsWrongFromUnreachable() async {
-        let web = StubTransport { _ in (200, ["Content-Type": "text/html"], Data("<html>".utf8)) }
-        #expect(await Gateway.check(mcpURL, transport: web) == .notMCP)
-        #expect(await Gateway.check(mcpURL, transport: OfflineTransport()) == .unreachable)
-        // 401 but no OAuth metadata: not a server Argo can sign in to.
-        let bare = StubTransport { req in req.url!.path == "/mcp" ? (401, ["WWW-Authenticate": "Bearer"], Data()) : (404, [:], Data()) }
-        #expect(await Gateway.check(mcpURL, transport: bare) == .notMCP)
-    }
-
-    @Test func confirmSlackReadsToolsAndServers() async throws {
-        let vault = try await memoryVault(sampleCredentials())
-        func gateway(_ t: StubTransport) -> Gateway { Gateway(endpoint: mcpURL, vault: vault, transport: t) }
-        #expect(try await gateway(portalStub()).confirmSlack() == .ready)
-        #expect(try await gateway(portalStub(tools: ["search"])).confirmSlack() == .noSlack)
-        #expect(try await gateway(portalStub(servers: "- Linear MCP (linear-mcp-server): ✓ enabled")).confirmSlack() == .noSlack)
-        let off = portalStub(servers: "- Slack MCP (slack-mcp): disabled", toggleReply: "Authorize at https://slack.example/approve")
-        #expect(try await gateway(off).confirmSlack() == .needsApproval(URL(string: "https://slack.example/approve")!))
-    }
 }
 
 @MainActor @Suite struct SetupFlowTests {
@@ -86,8 +14,8 @@ private func portalStub(path: String = "/mcp", tools: [String] = ["portal_list_s
         var all: [String] { lock.withLock { lines } }
     }
 
-    func backend(_ log: Log, check: AddressCheck = .ok(mcpURL), signIn: Error? = nil,
-                 slack: SlackAccess = .ready) -> SetupBackend {
+    func backend(_ log: Log, check: AddressCheckResult = .ok(mcpURL), signIn: Error? = nil,
+                 slack: SlackAccessResult = .ready) -> SetupBackend {
         SetupBackend(
             check: { _ in log.add("check"); return check },
             signIn: { _, beforeSave in

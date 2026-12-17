@@ -18,7 +18,7 @@ final class IdleSource: ItemSource {
 /// "closed" times out in the browser, "noslack" has no Slack; anything else asks for Slack's
 /// approval once, then works. Claude Code's config "holds" `found` (`--fake setup none`: nothing).
 enum FakeSetup {
-    static let found = ["https://mcp-gateway.northwind.example/mcp", "https://tools.contoso.example/mcp/sse"]
+    static let found = ["https://mcp-gateway.northwind.example/mcp", "https://tools.contoso.example/mcp"]
         .compactMap(URL.init(string:))
 
     static func backend(found: [URL] = FakeSetup.found) -> SetupBackend {

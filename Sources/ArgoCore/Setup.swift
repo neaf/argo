@@ -3,10 +3,10 @@ import Foundation
 /// What setup needs from the outside world: the real gateway in the app, scripted answers for
 /// `--fake setup` and tests.
 public struct SetupBackend: Sendable {
-    public var check: @Sendable (URL) async -> AddressCheck
+    public var check: @Sendable (URL) async -> AddressCheckResult
     /// The browser sign-in for an endpoint; calls `beforeSave` right before the login is written.
     public var signIn: @Sendable (_ endpoint: URL, _ beforeSave: @escaping @Sendable () async -> Void) async throws -> Void
-    public var confirmSlack: @Sendable (URL) async throws -> SlackAccess
+    public var confirmSlack: @Sendable (URL) async throws -> SlackAccessResult
     /// While Slack's approval page is open: whether Slack answers yet.
     public var slackAnswers: @Sendable (URL) async -> Bool
     /// The signed-in person's display name.
@@ -15,9 +15,9 @@ public struct SetupBackend: Sendable {
     /// Gateway addresses found on this Mac (Claude Code's config), offered on the address step.
     public var suggestions: @Sendable () async -> [URL]
 
-    public init(check: @escaping @Sendable (URL) async -> AddressCheck,
+    public init(check: @escaping @Sendable (URL) async -> AddressCheckResult,
                 signIn: @escaping @Sendable (URL, @escaping @Sendable () async -> Void) async throws -> Void,
-                confirmSlack: @escaping @Sendable (URL) async throws -> SlackAccess,
+                confirmSlack: @escaping @Sendable (URL) async throws -> SlackAccessResult,
                 slackAnswers: @escaping @Sendable (URL) async -> Bool,
                 whoami: @escaping @Sendable (URL) async throws -> String,
                 openURL: @escaping @Sendable (URL) -> Void,
@@ -36,7 +36,7 @@ public struct SetupBackend: Sendable {
     public static func live(vault: LoginVault) -> SetupBackend {
         let gateways = GatewayCache(vault: vault)
         return SetupBackend(
-            check: { await Gateway.check($0) },
+            check: { await AddressCheck.check($0) },
             signIn: { endpoint, beforeSave in
                 try await gateways[endpoint].auth.login(openBrowser: Gateway.openInBrowser, beforeSave: beforeSave)
             },
@@ -44,7 +44,11 @@ public struct SetupBackend: Sendable {
             slackAnswers: { await gateways[$0].slackAnswers() },
             whoami: { try await gateways[$0].slack.whoami().name },
             openURL: Gateway.openInBrowser,
-            suggestions: { await Task.detached(priority: .utility) { ClaudeCodeGateways.find() }.value })
+            suggestions: {
+                await Task.detached(priority: .utility) {
+                    ClaudeCodeConfig.suggestions(home: FileManager.default.homeDirectoryForCurrentUser)
+                }.value
+            })
     }
 }
 

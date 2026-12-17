@@ -127,7 +127,7 @@ Code: `Sources/ArgoCore/Slack/AvatarLookup.swift` `AvatarLookup`; cache in [Data
 | Batch | 4 lookups per execute with `Promise.allSettled` | probe; `CodeMode.batchScript` |
 | Photo URL | public: an unauthenticated GET answers 200 | probe |
 | Sizes | replace `_original` with `_48`, `_72`, `_192` or `_512`; `_72` is about 12 KB, `_original` about 1.2 MB | probe; `AvatarLookup.sized` |
-| No photo | a URL on another host (a Gravatar default) means the person set no Slack photo | test in `Tests/ArgoCoreTests/ConversationTests.swift` |
+| No photo | a URL on another host (a Gravatar default) means the person set no Slack photo | test in `Tests/ArgoCoreTests/AvatarTests.swift` |
 | Bots | no search result and no B… ids anywhere | probe |
 | System sender | `U00`, never looked up | probe; `AvatarCache.isLookupable` |
 

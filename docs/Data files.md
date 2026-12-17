@@ -62,7 +62,7 @@ A file moved aside is never deleted. When the name is taken, `-2`, `-3`… is ad
 
 ## Connection
 
-`connection.json` holds the gateway address. Code: `Sources/ArgoCore/Storage/ConnectionFile.swift` `Connection`, `ConnectionFile`.
+`connection.json` holds the gateway address. Code: `Sources/ArgoCore/Storage/ConnectionFile.swift` `Connection`, `ConnectionFile`. Setup saves only an address that passed `Sources/ArgoCore/Gateway/GatewayAddress.swift` `GatewayAddress.parse` ([MCP gateway](MCP%20gateway.md) "Address rules"), so the file never holds a user or password part, and plain `http` only for `localhost`.
 
 ```json
 {

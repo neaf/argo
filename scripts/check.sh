@@ -5,9 +5,10 @@ set -u
 cd "$(dirname "$0")/.."
 mkdir -p .build
 
-# Tests must never reach the real login, Keychain, data folder or browser: they build every path
-# from a temp folder and pass stub openers. These names in Tests/ mean a test does not.
-sandbox='ArgoPaths\.live|LoginStorage|KeychainBackend\(|(^|[^A-Za-z0-9_])Store\(\)|(^|[^A-Za-z0-9_])ConnectionFile\(\)|defaultURL|defaultDirectory|Gateway\.openInBrowser'
+# Tests must never reach the real login, Keychain, data folder, home folder (Claude Code's config)
+# or browser: they build every path from a temp folder and pass stub openers. These names in
+# Tests/ mean a test does not.
+sandbox='ArgoPaths\.live|LoginStorage|KeychainBackend\(|(^|[^A-Za-z0-9_])Store\(\)|(^|[^A-Za-z0-9_])ConnectionFile\(\)|defaultURL|defaultDirectory|Gateway\.openInBrowser|homeDirectoryForCurrentUser|NSHomeDirectory'
 if offending=$(grep -rnE "$sandbox" Tests --include='*.swift'); then
     echo "FAIL sandbox: tests name the real login, data folder or browser"
     echo "$offending"

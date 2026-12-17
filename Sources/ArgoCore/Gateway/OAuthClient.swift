@@ -47,7 +47,7 @@ struct TokenResponse: Decodable {
 /// writes only its own endpoint's login in the `LoginVault`.
 public actor OAuthClient {
     /// Discovery, registration and token requests give up after this long.
-    public static let requestTimeout: TimeInterval = 30
+    public static let requestTimeout = RequestTimeout.oauth
     /// How long the browser sign-in may take.
     public static let signInTimeout: TimeInterval = 300
 
@@ -105,7 +105,7 @@ public actor OAuthClient {
     }
 
     private static func get(_ url: URL) -> URLRequest {
-        URLRequest(url: url, timeoutInterval: requestTimeout)
+        URLRequest.gateway(url, timeout: requestTimeout)
     }
 
     static func origin(of url: URL) -> URL {
@@ -149,8 +149,7 @@ public actor OAuthClient {
 
     func register(meta: AuthServerMetadata, redirectURI: String) async throws -> String {
         guard let endpoint = meta.registrationEndpoint else { throw GatewayError.oauth("no registration endpoint") }
-        var request = URLRequest(url: endpoint, timeoutInterval: Self.requestTimeout)
-        request.httpMethod = "POST"
+        var request = URLRequest.gateway(endpoint, method: "POST", timeout: Self.requestTimeout)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "client_name": "Argo",
@@ -201,8 +200,7 @@ public actor OAuthClient {
     /// Only the OAuth answers `invalid_grant` and `invalid_client` mean the login is gone; any
     /// other failure, a bare HTTP 401 included, is transient (docs/MCP gateway.md "OAuth sign-in").
     private func tokenRequest(_ endpoint: URL, _ fields: [(String, String)]) async throws -> TokenResponse {
-        var request = URLRequest(url: endpoint, timeoutInterval: Self.requestTimeout)
-        request.httpMethod = "POST"
+        var request = URLRequest.gateway(endpoint, method: "POST", timeout: Self.requestTimeout)
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = formEncode(fields)

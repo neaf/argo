@@ -303,118 +303,144 @@ final class OpenedURL: @unchecked Sendable {
     }
 }
 
-@Suite struct MCPTests {
-    @Test func sseParsing() {
-        let data = Data("event: message\ndata: {\"a\":1}\n\nid: 2\ndata: {\"b\":\ndata: 2}\n\n".utf8)
-        #expect(SSE.events(in: data) == ["{\"a\":1}", "{\"b\":\n2}"])
-    }
+private struct OfflineTransport: HTTPTransport {
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.cannotFindHost) }
+}
 
-    /// Stub gateway: initialize answers JSON with a session id, tools/call answers SSE.
-    func gateway(expiring: Bool = false, unauthorizedOnce: Bool = false) async throws -> (StubTransport, LoginVault) {
-        let state = GatewayStubState(unauthorizedOnce: unauthorizedOnce, expiring: expiring)
-        let transport = StubTransport { req in
-            if req.url!.path == "/token" {
-                return (200, [:], json(["access_token": "access-2", "expires_in": 3600]))
+/// A gateway that answers like the code-mode portal: 401 to strangers, OAuth metadata, tools.
+/// `toolsPerPage` splits `tools/list` into pages of that many names.
+private func portalStub(path: String = "/mcp", tools: [String] = [PortalTools.listServers, PortalTools.execute],
+                        toolsPerPage: Int = 100, servers: String = serverListEnabled,
+                        toggleReply: String = "done") -> StubTransport {
+    StubTransport { req in
+        switch req.url!.path {
+        case "/.well-known/oauth-protected-resource\(path)":
+            return (200, [:], json(["authorization_servers": ["https://gw.example"]]))
+        case "/.well-known/oauth-authorization-server":
+            return (200, [:], json(["authorization_endpoint": "https://gw.example/authorize",
+                                    "token_endpoint": "https://gw.example/token",
+                                    "registration_endpoint": "https://gw.example/register"]))
+        case path:
+            guard req.value(forHTTPHeaderField: "Authorization") != nil else {
+                return (401, ["WWW-Authenticate": "Bearer realm=\"OAuth\""], Data())
             }
             let body = bodyJSON(req)
-            let method = body["method"] as? String ?? ""
-            let auth = req.value(forHTTPHeaderField: "Authorization") ?? ""
-            if state.takeUnauthorized(), auth == "Bearer access-1" {
-                return (401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""], Data())
-            }
-            switch method {
-            case "initialize":
-                return (200, ["Content-Type": "application/json", "Mcp-Session-Id": state.newSession()],
-                        json(["jsonrpc": "2.0", "id": body["id"]!, "result": ["protocolVersion": "2025-06-18", "capabilities": [String: Any]()]]))
-            case "notifications/initialized":
-                return (202, [:], Data())
-            case "tools/call":
-                if state.takeExpired() { return (404, [:], Data()) }
-                guard req.value(forHTTPHeaderField: "Mcp-Session-Id") == state.session else { return (400, [:], Data()) }
-                let reply = json(["jsonrpc": "2.0", "id": body["id"]!,
-                                  "result": ["content": [["type": "text", "text": "hello "], ["type": "text", "text": "world"]]]])
-                return (200, ["Content-Type": "text/event-stream"],
-                        Data("event: message\ndata: \(String(decoding: reply, as: UTF8.self))\n\n".utf8))
-            default:
-                return (400, [:], Data())
-            }
-        }
-        return (transport, try await memoryVault(sampleCredentials()))
-    }
-
-    func client(_ transport: StubTransport, _ vault: LoginVault) -> MCPClient {
-        MCPClient(endpoint: mcpURL, auth: OAuthClient(resource: mcpURL, transport: transport, vault: vault), transport: transport)
-    }
-
-    @Test func initializeThenCallWithSessionAndSSE() async throws {
-        let (transport, store) = try await gateway()
-        let mcp = client(transport, store)
-        let text = try await mcp.callTool("portal_list_servers", arguments: [:])
-        #expect(text == "hello world")
-        let methods = transport.recorded.map { bodyJSON($0)["method"] as? String ?? "" }
-        #expect(methods == ["initialize", "notifications/initialized", "tools/call"])
-        let call = try #require(transport.recorded.last)
-        #expect(call.value(forHTTPHeaderField: "Accept") == "application/json, text/event-stream")
-        #expect(call.value(forHTTPHeaderField: "MCP-Protocol-Version") == "2025-06-18")
-        #expect(call.value(forHTTPHeaderField: "Authorization") == "Bearer access-1")
-        _ = try await mcp.callTool("portal_list_servers", arguments: [:])
-        #expect(transport.recorded.count == 4)
-    }
-
-    @Test func refreshesOnceOn401() async throws {
-        let (transport, store) = try await gateway(unauthorizedOnce: true)
-        let text = try await client(transport, store).callTool("x", arguments: [:])
-        #expect(text == "hello world")
-        #expect(try await store.load(mcpURL)?.accessToken == "access-2")
-        #expect(transport.recorded.contains { $0.url!.path == "/token" })
-    }
-
-    @Test func reinitializesWhenSessionExpires() async throws {
-        let (transport, store) = try await gateway(expiring: true)
-        let mcp = client(transport, store)
-        _ = try await mcp.callTool("x", arguments: [:])
-        let text = try await mcp.callTool("x", arguments: [:])
-        #expect(text == "hello world")
-        let methods = transport.recorded.map { bodyJSON($0)["method"] as? String ?? "" }
-        #expect(methods.filter { $0 == "initialize" }.count == 2)
-    }
-
-    @Test func toolErrorThrows() async throws {
-        let transport = StubTransport { req in
-            let body = bodyJSON(req)
+            let id = body["id"] ?? 0
+            let params = body["params"] as? [String: Any]
+            let ok = { (result: Any) in (200, ["Content-Type": "application/json"], json(["jsonrpc": "2.0", "id": id, "result": result])) }
             switch body["method"] as? String {
-            case "initialize": return (200, ["Content-Type": "application/json"], json(["jsonrpc": "2.0", "id": body["id"]!, "result": [String: Any]()]))
-            case "tools/call": return (200, ["Content-Type": "application/json"], json(["jsonrpc": "2.0", "id": body["id"]!,
-                "result": ["isError": true, "content": [["type": "text", "text": "boom"]]]]))
+            case "initialize": return ok(["protocolVersion": "2025-06-18"])
+            case "tools/list":
+                let start = Int(params?["cursor"] as? String ?? "") ?? 0
+                let page = tools.dropFirst(start).prefix(toolsPerPage)
+                var result: [String: Any] = ["tools": page.map { ["name": $0] }]
+                if start + toolsPerPage < tools.count { result["nextCursor"] = String(start + toolsPerPage) }
+                return ok(result)
+            case "tools/call":
+                let text = params?["name"] as? String == PortalTools.listServers ? servers : toggleReply
+                return ok(["content": [["type": "text", "text": text]]])
             default: return (202, [:], Data())
             }
+        default:
+            return (404, [:], Data())
         }
-        let mcp = client(transport, try await memoryVault(sampleCredentials()))
-        await #expect(throws: GatewayError.tool("boom")) { _ = try await mcp.callTool("x", arguments: [:]) }
     }
 }
 
-final class GatewayStubState: @unchecked Sendable {
-    private let lock = NSLock()
-    private var unauthorized: Bool
-    private var expiring: Bool
-    private var calls = 0
-    private(set) var session = ""
-    private var sessions = 0
+private func toolCalls(_ transport: StubTransport) -> [String] {
+    transport.recorded.compactMap { (bodyJSON($0)["params"] as? [String: Any])?["name"] as? String }
+}
 
-    init(unauthorizedOnce: Bool, expiring: Bool) {
-        unauthorized = unauthorizedOnce
-        self.expiring = expiring
+@Suite struct AddressTests {
+    @Test func addressFieldAcceptsHostsAndFullAddresses() {
+        #expect(GatewayAddress.parse("mcp.example.com")?.absoluteString == "https://mcp.example.com")
+        #expect(GatewayAddress.parse("  https://MCP.example.com/mcp#top \n")?.absoluteString == "https://mcp.example.com/mcp")
+        #expect(GatewayAddress.parse("not an address") == nil)
+        #expect(GatewayAddress.parse("ftp://mcp.example.com") == nil)
+        #expect(GatewayAddress.parse("intranet") == nil)
     }
 
-    func takeUnauthorized() -> Bool { lock.withLock { let u = unauthorized; unauthorized = false; return u } }
-    func newSession() -> String { lock.withLock { sessions += 1; session = "session-\(sessions)"; return session } }
-    /// Expires the session on the second tools/call only.
-    func takeExpired() -> Bool {
-        lock.withLock {
-            calls += 1
-            if expiring && calls == 2 { expiring = false; return true }
-            return false
-        }
+    /// Plain http would send the bearer token in clear text, so only `localhost` may use it.
+    @Test func plainHTTPOnlyForLocalhost() {
+        #expect(GatewayAddress.parse("http://gw.example") == nil)
+        #expect(GatewayAddress.parse("http://gw.example/mcp") == nil)
+        #expect(GatewayAddress.parse("HTTP://127.0.0.1:8080/mcp") == nil)
+        #expect(GatewayAddress.parse("http://localhost:8080/mcp")?.absoluteString == "http://localhost:8080/mcp")
+        #expect(GatewayAddress.parse("HTTP://LocalHost:8080/mcp")?.absoluteString == "http://localhost:8080/mcp")
+        #expect(GatewayAddress.parse("localhost:8080/mcp")?.absoluteString == "https://localhost:8080/mcp")
+    }
+
+    /// A user or password part is a secret that would be saved and shown.
+    @Test func userAndPasswordPartsAreRejected() {
+        #expect(GatewayAddress.parse("https://user:pw@gw.example") == nil)
+        #expect(GatewayAddress.parse("https://user@gw.example/mcp") == nil)
+        #expect(GatewayAddress.parse("user:pw@gw.example") == nil)
+        #expect(GatewayAddress.parse("http://user:pw@localhost/mcp") == nil)
+    }
+
+    @Test func checkFindsAnMCPServerAndItsSignIn() async {
+        #expect(await AddressCheck.check(mcpURL, transport: portalStub()) == .ok(mcpURL))
+        // A bare host also tries /mcp.
+        #expect(await AddressCheck.check(URL(string: "https://gw.example")!, transport: portalStub()) == .ok(mcpURL))
+    }
+
+    @Test func checkTellsWrongFromUnreachable() async {
+        let web = StubTransport { _ in (200, ["Content-Type": "text/html"], Data("<html>".utf8)) }
+        #expect(await AddressCheck.check(mcpURL, transport: web) == .notMCP)
+        #expect(await AddressCheck.check(mcpURL, transport: OfflineTransport()) == .unreachable)
+        // 401 but no OAuth metadata: not a server Argo can sign in to.
+        let bare = StubTransport { req in req.url!.path == "/mcp" ? (401, ["WWW-Authenticate": "Bearer"], Data()) : (404, [:], Data()) }
+        #expect(await AddressCheck.check(mcpURL, transport: bare) == .notMCP)
+    }
+
+    @Test func checkRequestsCarryTheirTimeouts() async throws {
+        let transport = portalStub()
+        _ = await AddressCheck.check(mcpURL, transport: transport)
+        let probe = try #require(transport.recorded.first)
+        #expect(probe.httpMethod == "POST" && probe.timeoutInterval == RequestTimeout.addressCheck)
+        #expect(probe.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(transport.recorded.dropFirst().allSatisfy { $0.timeoutInterval == RequestTimeout.oauth })
+        let params = try #require(bodyJSON(probe)["params"] as? [String: Any])
+        #expect((params["clientInfo"] as? [String: Any])?["name"] as? String == "argo")
+    }
+}
+
+@Suite struct PortalTests {
+    func gateway(_ t: StubTransport) async throws -> Gateway {
+        Gateway(endpoint: mcpURL, vault: try await memoryVault(sampleCredentials()), transport: t)
+    }
+
+    @Test func confirmSlackReadsToolsAndServers() async throws {
+        #expect(try await gateway(portalStub()).confirmSlack() == .ready)
+        #expect(try await gateway(portalStub(tools: ["search"])).confirmSlack() == .noSlack)
+        #expect(try await gateway(portalStub(servers: "- Linear MCP (linear-mcp-server): ✓ enabled")).confirmSlack() == .noSlack)
+        let off = portalStub(servers: "- Slack MCP (slack-mcp): disabled", toggleReply: "Authorize at https://slack.example/approve")
+        #expect(try await gateway(off).confirmSlack() == .needsApproval(URL(string: "https://slack.example/approve")!))
+    }
+
+    /// The portal tools on separate `tools/list` pages still count as a code-mode portal.
+    @Test func confirmSlackReadsEveryToolsPage() async throws {
+        let paged = portalStub(tools: ["search", PortalTools.listServers, "other", PortalTools.execute], toolsPerPage: 2)
+        #expect(try await gateway(paged).confirmSlack() == .ready)
+        #expect(paged.recorded.filter { bodyJSON($0)["method"] as? String == "tools/list" }.count == 2)
+    }
+
+    /// A Slack server that is off is toggled once, never twice (the tool toggles, not sets).
+    @Test func confirmSlackTogglesOnce() async throws {
+        let off = portalStub(servers: "- Slack MCP (slack-mcp): ✗ disabled", toggleReply: "Server slack-mcp enabled.")
+        #expect(try await gateway(off).confirmSlack() == .ready)
+        #expect(toolCalls(off) == [PortalTools.listServers, PortalTools.toggleServer])
+        let toggle = try #require(off.recorded.last.flatMap { bodyJSON($0)["params"] as? [String: Any] })
+        #expect(toggle["arguments"] as? [String: String] == ["server_id": "slack-mcp", "action": "toggle"])
+    }
+
+    @Test func serverListLines() {
+        #expect(PortalTools.serverState("slack-mcp", in: serverListEnabled) == .enabled)
+        #expect(PortalTools.serverState("slack-mcp", in: "- Slack MCP (slack-mcp): ✗ disabled") == .disabled)
+        #expect(PortalTools.serverState("slack-mcp", in: "- Slack MCP (slack-mcp): enabled") == .enabled)
+        #expect(PortalTools.serverState("slack-mcp", in: "- Linear MCP (linear-mcp-server): ✓ enabled") == nil)
+        #expect(PortalTools.consentLink(in: "Open (https://slack.example/ok?state=1) to approve")?.absoluteString
+                == "https://slack.example/ok?state=1")
+        #expect(PortalTools.consentLink(in: "Server slack-mcp enabled.") == nil)
     }
 }

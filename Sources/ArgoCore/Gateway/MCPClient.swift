@@ -1,17 +1,36 @@
 import Foundation
 
-/// MCP JSON-RPC over streamable HTTP: `initialize`, then `tools/call`.
-/// Handles JSON or SSE responses, the `Mcp-Session-Id` header, one token refresh on 401
-/// and one re-initialize when the server drops the session (404).
+/// Something that runs a gateway tool and returns its text. `MCPClient` in the app, a stub in tests.
+public protocol ToolCalling: Sendable {
+    func callTool(_ name: String, arguments: [String: JSONValue]) async throws -> String
+}
+
+extension MCPClient: ToolCalling {}
+
+/// MCP JSON-RPC over streamable HTTP (docs/MCP gateway.md "MCP transport"): one `initialize`
+/// per session shared by every caller, then `tools/call` and `tools/list`. Handles JSON or SSE
+/// responses, the `Mcp-Session-Id` header, one token refresh on 401 and one re-initialize when
+/// the server drops the session (404), also while the session is being opened.
 public actor MCPClient {
     public static let protocolVersion = "2025-06-18"
+
+    /// The `initialize` params; the address check sends the same, so Argo names itself once.
+    static var initializeParams: [String: Any] {
+        ["protocolVersion": protocolVersion, "capabilities": [String: Any](),
+         "clientInfo": ["name": "argo", "version": "0.1"]]
+    }
+
+    /// Upper bound on `tools/list` pages, so a server that keeps offering a cursor cannot loop.
+    static let maxToolPages = 20
 
     public let endpoint: URL
     private let transport: HTTPTransport
     private let auth: OAuthClient
+    /// The open (or opening) session. Callers that arrive while it opens wait for the same task,
+    /// so concurrent first calls send one `initialize`.
+    private var session: Task<Void, Error>?
     private var sessionId: String?
     private var negotiatedVersion: String?
-    private var initialized = false
     private var nextId = 1
 
     public init(endpoint: URL, auth: OAuthClient, transport: HTTPTransport = URLSessionTransport()) {
@@ -22,17 +41,7 @@ public actor MCPClient {
 
     /// Calls a tool and returns the concatenated `text` of its content.
     public func callTool(_ name: String, arguments: [String: JSONValue]) async throws -> String {
-        try await ensureInitialized()
-        let params: [String: Any] = ["name": name, "arguments": JSONValue.object(arguments).foundation]
-        let result: [String: Any]
-        do {
-            result = try await request("tools/call", params: params)
-        } catch MCPSessionExpired.expired {
-            initialized = false
-            sessionId = nil
-            try await ensureInitialized()
-            result = try await request("tools/call", params: params)
-        }
+        let result = try await call("tools/call", params: ["name": name, "arguments": JSONValue.object(arguments).foundation])
         let text = (result["content"] as? [[String: Any]] ?? [])
             .compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
             .joined()
@@ -40,44 +49,86 @@ public actor MCPClient {
         return text
     }
 
-    /// The names in `tools/list` (first page; the gateway's portal lists a handful).
+    /// The names in `tools/list`, every page (`nextCursor`) up to `maxToolPages`.
     public func listToolNames() async throws -> [String] {
-        try await ensureInitialized()
-        let result: [String: Any]
-        do {
-            result = try await request("tools/list", params: [:])
-        } catch MCPSessionExpired.expired {
-            initialized = false
-            sessionId = nil
-            try await ensureInitialized()
-            result = try await request("tools/list", params: [:])
-        }
-        return (result["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        var names: [String] = []
+        var cursor: String?
+        var pages = 0
+        repeat {
+            let result = try await call("tools/list", params: cursor.map { ["cursor": $0] } ?? [:])
+            names += (result["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+            cursor = (result["nextCursor"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            pages += 1
+        } while cursor != nil && pages < Self.maxToolPages
+        return names
     }
 
+    /// Forgets the session; the next call opens a new one.
     public func reset() {
-        initialized = false
+        session = nil
         sessionId = nil
+        negotiatedVersion = nil
     }
 
-    private func ensureInitialized() async throws {
-        guard !initialized else { return }
-        let result = try await request("initialize", params: [
-            "protocolVersion": Self.protocolVersion,
-            "capabilities": [String: Any](),
-            "clientInfo": ["name": "argo", "version": "0.1"],
-        ])
-        negotiatedVersion = result["protocolVersion"] as? String ?? Self.protocolVersion
-        initialized = true
-        try await notify("notifications/initialized")
+    // MARK: Session
+
+    /// Sends one request in the current session. When the server dropped the session, opens a
+    /// new one once and sends again.
+    private func call(_ method: String, params: [String: Any]) async throws -> [String: Any] {
+        let used = try await ensureSession()
+        do {
+            return try await request(method, params: params)
+        } catch MCPSessionExpired.expired {
+            if session == used { reset() }  // another caller may already have opened a new one
+            try await ensureSession()
+            do {
+                return try await request(method, params: params)
+            } catch MCPSessionExpired.expired {
+                throw GatewayError.http(404, "session expired again")
+            }
+        }
+    }
+
+    @discardableResult
+    private func ensureSession() async throws -> Task<Void, Error> {
+        if let session {
+            try await session.value
+            return session
+        }
+        let task = Task { try await self.openSession() }
+        session = task
+        do {
+            try await task.value
+        } catch {
+            if session == task { reset() }
+            throw error
+        }
+        return task
+    }
+
+    /// `initialize`, then `notifications/initialized`. A 404 on the notification means the server
+    /// dropped the new session at once: one fresh `initialize`, then give up.
+    private func openSession() async throws {
+        for attempt in 1...2 {
+            sessionId = nil
+            negotiatedVersion = nil
+            let result = try await request("initialize", params: Self.initializeParams)
+            negotiatedVersion = result["protocolVersion"] as? String ?? Self.protocolVersion
+            do {
+                try await notify("notifications/initialized")
+                return
+            } catch MCPSessionExpired.expired {
+                if attempt == 2 { throw GatewayError.http(404, "session expired during initialize") }
+            }
+        }
     }
 
     private enum MCPSessionExpired: Error { case expired }
 
+    // MARK: HTTP
+
     private func makeRequest(body: [String: Any], token: String) throws -> URLRequest {
-        var req = URLRequest(url: endpoint)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 90
+        var req = URLRequest.gateway(endpoint, method: "POST", timeout: RequestTimeout.mcp)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -89,13 +140,18 @@ public actor MCPClient {
 
     /// Sends with the current token; on 401 refreshes once and retries.
     private func send(_ body: [String: Any]) async throws -> (Data, HTTPURLResponse) {
-        var (data, response) = try await transport.send(makeRequest(body: body, token: try await auth.accessToken()))
+        var req = try makeRequest(body: body, token: try await auth.accessToken())
+        var (data, response) = try await transport.send(req)
         if response.statusCode == 401 {
             let creds = try await auth.refresh()
-            (data, response) = try await transport.send(makeRequest(body: body, token: creds.accessToken))
+            req = try makeRequest(body: body, token: creds.accessToken)
+            (data, response) = try await transport.send(req)
             if response.statusCode == 401 { throw GatewayError.signedOut }
         }
-        if response.statusCode == 404, sessionId != nil { throw MCPSessionExpired.expired }
+        // Expired only when this request carried a session id; a 404 without one is a plain error.
+        if response.statusCode == 404, req.value(forHTTPHeaderField: "Mcp-Session-Id") != nil {
+            throw MCPSessionExpired.expired
+        }
         if let sid = response.value(forHTTPHeaderField: "Mcp-Session-Id") { sessionId = sid }
         return (data, response)
     }

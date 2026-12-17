@@ -16,17 +16,41 @@ public struct URLSessionTransport: HTTPTransport {
     }
 }
 
+/// How long each kind of gateway request may take. Every request in `Gateway/` is built with
+/// `URLRequest.gateway`, so none falls back to URLSession's 60 s default
+/// (docs/MCP gateway.md "MCP transport").
+public enum RequestTimeout {
+    /// The unauthenticated probe of a typed address.
+    public static let addressCheck: TimeInterval = 10
+    /// Discovery, client registration and token requests.
+    public static let oauth: TimeInterval = 30
+    /// MCP JSON-RPC requests; a Slack search through code mode can take tens of seconds.
+    public static let mcp: TimeInterval = 90
+}
+
+extension URLRequest {
+    /// A request to the gateway or its authorization server with an explicit timeout.
+    static func gateway(_ url: URL, method: String = "GET", timeout: TimeInterval) -> URLRequest {
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.httpMethod = method
+        return request
+    }
+}
+
 public enum GatewayError: Error, Equatable, Sendable, CustomStringConvertible {
+    // Transport and sign-in.
     case signedOut
     case http(Int, String)
     case rpc(Int, String)
     case tool(String)
     case invalidResponse(String)
     case oauth(String)
-    case forbiddenCode(String)
-    case slackAuthorization(URL)
     /// No answer from the browser sign-in in time (the page was closed, or never finished).
     case signInTimedOut
+
+    // Slack through code mode: these move to the Slack reader's own error type.
+    case forbiddenCode(String)
+    case slackAuthorization(URL)
 
     public var description: String {
         switch self {
@@ -36,9 +60,9 @@ public enum GatewayError: Error, Equatable, Sendable, CustomStringConvertible {
         case .tool(let msg): "tool error: \(msg.prefix(300))"
         case .invalidResponse(let msg): "invalid response: \(msg)"
         case .oauth(let msg): "OAuth: \(msg)"
+        case .signInTimedOut: "timed out waiting for the browser sign-in"
         case .forbiddenCode(let msg): "refused code-mode script: \(msg)"
         case .slackAuthorization(let url): "Slack needs a sign-in in the browser: \(url.host ?? "")"
-        case .signInTimedOut: "timed out waiting for the browser sign-in"
         }
     }
 }

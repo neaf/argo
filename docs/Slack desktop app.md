@@ -10,7 +10,7 @@ Code: `Sources/ArgoCore/Slack/SlackLinks.swift` `SlackLinks`; the app-side opene
 |---|---|---|
 | File | `~/Library/Application Support/Slack/storage/root-state.json` | checked once on a Mac with Slack installed |
 | Format | the desktop app's private JSON, no version field; it can change with any Slack release | |
-| Keys read | `workspaces`, either an object of workspace entries or an array of them; each entry's `id` and `domain` | `SlackLinks.teamId`; tests in `Tests/ArgoCoreTests/ConversationTests.swift` |
+| Keys read | `workspaces`, either an object of workspace entries or an array of them; each entry's `id` and `domain` | `SlackLinks.teamId`; tests in `Tests/ArgoCoreTests/AvatarTests.swift` |
 | `id` | a team id starting `T`, or an Enterprise Grid id starting `E`; other entries are skipped | `SlackLinks.teamId` |
 | `domain` | the workspace subdomain: permalinks are `https://<domain>.slack.com/…` | `SlackLinks.teamId` |
 
