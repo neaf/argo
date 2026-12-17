@@ -25,6 +25,8 @@ public enum GatewayError: Error, Equatable, Sendable, CustomStringConvertible {
     case oauth(String)
     case forbiddenCode(String)
     case slackAuthorization(URL)
+    /// No answer from the browser sign-in in time (the page was closed, or never finished).
+    case signInTimedOut
 
     public var description: String {
         switch self {
@@ -36,6 +38,7 @@ public enum GatewayError: Error, Equatable, Sendable, CustomStringConvertible {
         case .oauth(let msg): "OAuth: \(msg)"
         case .forbiddenCode(let msg): "refused code-mode script: \(msg)"
         case .slackAuthorization(let url): "Slack needs a sign-in in the browser: \(url.host ?? "")"
+        case .signInTimedOut: "timed out waiting for the browser sign-in"
         }
     }
 }

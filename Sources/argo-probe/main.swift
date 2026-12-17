@@ -4,7 +4,8 @@ import Foundation
 // argo-probe: check the gateway path from the terminal. Never prints tokens.
 
 let usage = """
-    usage: argo-probe login | whoami | fetch [--since <unix ts>] [-v] | logout
+    usage: argo-probe [--gateway <address>] login | whoami | fetch [--since <unix ts>] [-v] | logout
+    The gateway is the one Argo's setup saved, unless --gateway names another.
     """
 
 func fail(_ message: String) -> Never {
@@ -12,10 +13,17 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
-let args = Array(CommandLine.arguments.dropFirst())
+var args = Array(CommandLine.arguments.dropFirst())
+var endpoint = ConnectionStore().load()?.endpoint
+if let i = args.firstIndex(of: "--gateway") {
+    guard i + 1 < args.count, let url = GatewayAddress.parse(args[i + 1]) else { fail("--gateway needs an address") }
+    endpoint = url
+    args.removeSubrange(i...(i + 1))
+}
 guard let command = args.first else { fail(usage) }
+guard let endpoint else { fail("no gateway set up: open Argo once, or pass --gateway <address>") }
 let verbose = args.contains("-v")
-let gateway = Gateway()
+let gateway = Gateway(endpoint: endpoint)
 
 do {
     switch command {

@@ -52,7 +52,7 @@ public final class LoopbackServer: @unchecked Sendable {
             }
             group.addTask {
                 try await Task.sleep(for: .seconds(timeout))
-                throw GatewayError.oauth("timed out waiting for the browser sign-in")
+                throw GatewayError.signInTimedOut
             }
             defer { group.cancelAll() }
             let result = try await group.next()!

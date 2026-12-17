@@ -40,6 +40,21 @@ public actor MCPClient {
         return text
     }
 
+    /// The names in `tools/list` (first page; the gateway's portal lists a handful).
+    public func listToolNames() async throws -> [String] {
+        try await ensureInitialized()
+        let result: [String: Any]
+        do {
+            result = try await request("tools/list", params: [:])
+        } catch MCPSessionExpired.expired {
+            initialized = false
+            sessionId = nil
+            try await ensureInitialized()
+            result = try await request("tools/list", params: [:])
+        }
+        return (result["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+    }
+
     public func reset() {
         initialized = false
         sessionId = nil

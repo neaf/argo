@@ -63,24 +63,40 @@ public actor OAuthClient {
     // MARK: Discovery
 
     public func discover() async throws -> AuthServerMetadata {
+        let issuer = await issuer()
+        if let meta = await metadata(issuer: issuer) { return meta }
+        let base = Self.origin(of: issuer)
+        return AuthServerMetadata(authorizationEndpoint: base.appendingPathComponent("authorize"),
+                                  tokenEndpoint: base.appendingPathComponent("token"),
+                                  registrationEndpoint: base.appendingPathComponent("register"))
+    }
+
+    /// The authorization server metadata the server really publishes, without `discover()`'s
+    /// fallback paths (the setup check uses it to tell an MCP server from any other host).
+    public func publishedMetadata() async -> AuthServerMetadata? {
+        await metadata(issuer: await issuer())
+    }
+
+    /// The first authorization server named by the protected-resource metadata, else the origin.
+    private func issuer() async -> URL {
         let origin = Self.origin(of: resource)
-        var issuer = origin
         let prmURL = origin.appendingPathComponent(".well-known/oauth-protected-resource" + resource.path)
         if case let (data, response)? = try? await transport.send(URLRequest(url: prmURL)), response.statusCode == 200,
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let first = (json["authorization_servers"] as? [String])?.first, let url = URL(string: first) {
-            issuer = url
+            return url
         }
+        return origin
+    }
+
+    private func metadata(issuer: URL) async -> AuthServerMetadata? {
         let asURL = Self.origin(of: issuer).appendingPathComponent(
             ".well-known/oauth-authorization-server" + (issuer.path == "/" ? "" : issuer.path))
         if case let (data, response)? = try? await transport.send(URLRequest(url: asURL)), response.statusCode == 200,
            let meta = try? JSONDecoder().decode(AuthServerMetadata.self, from: data) {
             return meta
         }
-        let base = Self.origin(of: issuer)
-        return AuthServerMetadata(authorizationEndpoint: base.appendingPathComponent("authorize"),
-                                  tokenEndpoint: base.appendingPathComponent("token"),
-                                  registrationEndpoint: base.appendingPathComponent("register"))
+        return nil
     }
 
     static func origin(of url: URL) -> URL {
@@ -94,9 +110,11 @@ public actor OAuthClient {
 
     // MARK: Login
 
-    /// Full browser login. `openBrowser` is called with the authorize URL.
+    /// Full browser login. `openBrowser` is called with the authorize URL; `beforeSave` runs once
+    /// the gateway answered, right before the first keychain write (setup explains the prompt).
     @discardableResult
-    public func login(openBrowser: @Sendable (URL) -> Void) async throws -> Credentials {
+    public func login(openBrowser: @Sendable (URL) -> Void,
+                      beforeSave: @Sendable () async -> Void = {}) async throws -> Credentials {
         let meta = try await discover()
         let server = LoopbackServer()
         let port = try await server.start()
@@ -113,7 +131,8 @@ public actor OAuthClient {
         }
         guard query["state"] == state else { throw GatewayError.oauth("state mismatch") }
         guard let code = query["code"], !code.isEmpty else { throw GatewayError.oauth("no code in redirect") }
-        return try await exchange(code: code, meta: meta, clientId: clientId, redirectURI: redirectURI, pkce: pkce)
+        return try await exchange(code: code, meta: meta, clientId: clientId, redirectURI: redirectURI, pkce: pkce,
+                                  beforeSave: beforeSave)
     }
 
     func register(meta: AuthServerMetadata, redirectURI: String) async throws -> String {
@@ -151,14 +170,17 @@ public actor OAuthClient {
         return comps.url!
     }
 
-    func exchange(code: String, meta: AuthServerMetadata, clientId: String, redirectURI: String, pkce: PKCE) async throws -> Credentials {
+    func exchange(code: String, meta: AuthServerMetadata, clientId: String, redirectURI: String, pkce: PKCE,
+                  beforeSave: @Sendable () async -> Void = {}) async throws -> Credentials {
         let token = try await tokenRequest(meta.tokenEndpoint, [
             ("grant_type", "authorization_code"), ("code", code), ("redirect_uri", redirectURI),
             ("client_id", clientId), ("code_verifier", pkce.verifier), ("resource", resource.absoluteString),
         ])
         let creds = Credentials(clientId: clientId, redirectURI: redirectURI, tokenEndpoint: meta.tokenEndpoint,
                                 accessToken: token.accessToken, refreshToken: token.refreshToken,
-                                expiresAt: token.expiresIn.map { Date().addingTimeInterval($0) })
+                                expiresAt: token.expiresIn.map { Date().addingTimeInterval($0) },
+                                resource: resource)
+        await beforeSave()
         try store.save(creds)
         return creds
     }

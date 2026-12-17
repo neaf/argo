@@ -9,15 +9,18 @@ public struct Credentials: Codable, Sendable, Equatable {
     public var accessToken: String
     public var refreshToken: String?
     public var expiresAt: Date?
+    /// The MCP address this login is for. Missing in logins saved before setup existed.
+    public var resource: URL?
 
     public init(clientId: String, redirectURI: String, tokenEndpoint: URL, accessToken: String,
-                refreshToken: String?, expiresAt: Date?) {
+                refreshToken: String?, expiresAt: Date?, resource: URL? = nil) {
         self.clientId = clientId
         self.redirectURI = redirectURI
         self.tokenEndpoint = tokenEndpoint
         self.accessToken = accessToken
         self.refreshToken = refreshToken
         self.expiresAt = expiresAt
+        self.resource = resource
     }
 }
 

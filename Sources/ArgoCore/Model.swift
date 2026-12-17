@@ -131,10 +131,16 @@ public enum SourceStatus: Equatable, Sendable { case ok(lastCheck: Date), signed
     /// Slack team id for `slack://` links (`SlackLinks`); nil opens the https permalink.
     var slackTeamId: String? { get }
     var onChange: (() -> Void)? { get set }
+    /// The signed-in person's Slack name, for the menu (nil until known).
+    var selfName: String? { get }
+    /// Removes the login; the browser does not open by itself afterwards.
+    func signOut() async
 }
 
 public extension ItemSource {
     var canSignIn: Bool { status == .signedOut }
     func avatarFile(for userId: String) -> URL? { nil }
     var slackTeamId: String? { nil }
+    var selfName: String? { nil }
+    func signOut() async {}
 }

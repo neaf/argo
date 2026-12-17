@@ -42,7 +42,7 @@ import Foundation
     /// The automatic sign-in already ran in this signed-out episode; reset by a successful sign-in.
     private var autoSignInUsed = false
 
-    public convenience init(gateway: Gateway = Gateway(), store: Store = Store()) {
+    public convenience init(gateway: Gateway, store: Store = Store()) {
         let slack = gateway.slack
         let auth = gateway.auth
         // Photos come from public URLs: plain session, no gateway token.
@@ -247,5 +247,25 @@ import Foundation
         rows = state.rows
         try? store.save(state)
         onChange?()
+    }
+}
+
+// MARK: Setup and Sign out
+
+extension LiveSource {
+    /// The signed-in person's Slack name, once Argo has read it.
+    public var selfName: String? { state.selfName }
+
+    /// Sign out from the menu: the login leaves the keychain, polling stops, and the browser does
+    /// not open by itself (only Sign in opens it again). The list stays as it was.
+    public func signOut() async {
+        stop()
+        signingIn?.cancel()
+        signingIn = nil
+        pendingApproval = nil
+        signInFailed = false
+        autoSignInUsed = true
+        try? await gateway?.auth.signOut()
+        update(.signedOut)
     }
 }
