@@ -34,6 +34,8 @@ final class ArgoPanel: NSPanel {
         isMovable = false
         isReleasedWhenClosed = false
         acceptsMouseMovedEvents = true
+        // No system fade on order in / out: the window leaves and arrives at once.
+        animationBehavior = .none
         appearance = NSAppearance(named: .darkAqua)  // one theme: light ink on Slack green
     }
 
@@ -95,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.dock() }
         }
+        ToggleBench.fromArguments(args)?.run(window: panel) { [weak self] in self?.toggleWindow() }
     }
 
     // MARK: Panel
