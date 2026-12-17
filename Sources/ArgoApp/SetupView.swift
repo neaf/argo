@@ -36,14 +36,14 @@ struct SetupCard: View {
                 Button("Open again") { flow?.openAgain() }.buttonStyle(OutlineButtonStyle())
             }
         case .saving, .slack:
-            Title(setup.stage == .saving ? "Saving your sign-in" : "Finding Slack on the gateway")
+            Title("Connecting to Slack")
             Para(Text("Signed in to ") + Text(setup.host).fontWeight(.bold).foregroundColor(Theme.ink) + Text("."))
             if !LoginStorage.usesFile { KeychainNote() }  // dev builds keep the login in a file: no prompt
             ProgressList(rows: setup.progress)
             Actions { Button("Cancel", action: model.setupCancel).buttonStyle(OutlineButtonStyle()) }
         case .approval:
-            Title("Approve Slack access in the browser")
-            Para(Text("Slack asks you to allow the gateway. Argo checks again every few seconds. It still only reads, whatever the page asks for."))
+            Title("One more page in your browser")
+            Para(Text("Slack asks whether your company's gateway may use Slack for you. Allow it there: that is what lets Argo see your mentions and DMs. Argo only ever reads, whatever the page lists. It checks again every few seconds."))
             ProgressList(rows: setup.progress)
             Actions {
                 Button("Cancel", action: model.setupCancel).buttonStyle(OutlineButtonStyle())

@@ -127,24 +127,20 @@ private final class GatewayCache: @unchecked Sendable {
             switch stage {
             case .checking:
                 return [(.now, "Checking the address"), (.todo, "Sign in in your browser"), (.todo, "Look back 24 hours")]
+            // Only what the person sees or does: saving the login and switching Slack on happen
+            // without them, so they fold into "Connect to Slack" (user, 2026-12-17).
             case .browser:
                 return [(.done, "Address checked"), (.now, "Sign in in your browser"),
-                        (.todo, "Switch on Slack and allow Argo"), (.todo, "Look back 24 hours")]
-            case .saving:
-                return [(.done, "Address checked"), (.done, "Signed in to the gateway"),
-                        (.now, "Save the sign-in in your keychain"), (.todo, "Switch on Slack and allow Argo"),
-                        (.todo, "Look back 24 hours")]
-            case .slack:
-                return [(.done, "Address checked"), (.done, "Signed in to the gateway"),
-                        (.done, "Sign-in saved in your keychain"), (.now, "Finding Slack on the gateway"),
-                        (.todo, "Look back 24 hours")]
+                        (.todo, "Connect to Slack"), (.todo, "Look back 24 hours")]
+            case .saving, .slack:
+                return [(.done, "Address checked"), (.done, "Signed in"),
+                        (.now, "Connect to Slack"), (.todo, "Look back 24 hours")]
             case .approval:
-                return [(.done, "Address checked"), (.done, "Signed in to the gateway"),
-                        (.done, "Sign-in saved in your keychain"), (.done, "Slack switched on for this login"),
-                        (.now, "Waiting for your approval on Slack"), (.todo, "Look back 24 hours")]
+                return [(.done, "Address checked"), (.done, "Signed in"),
+                        (.now, "Let the gateway read Slack for you"), (.todo, "Look back 24 hours")]
             case .timedOut:
                 return [(.done, "Address checked"), (.todo, "Sign in in your browser"),
-                        (.todo, "Switch on Slack and allow Argo"), (.todo, "Look back 24 hours")]
+                        (.todo, "Connect to Slack"), (.todo, "Look back 24 hours")]
             case .connect, .noSlack, .found:
                 return []
             }
