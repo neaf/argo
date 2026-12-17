@@ -5,7 +5,19 @@ import Foundation
 
 let usage = """
     usage: argo-probe login | whoami | fetch [--since <unix ts>] [-v] | logout
+           argo-probe tools <search script> | read <slack tool> '<json args>'
     """
+
+func jsonValue(_ any: Any) -> JSONValue {
+    switch any {
+    case let n as NSNumber where CFGetTypeID(n) == CFBooleanGetTypeID(): return .bool(n.boolValue)
+    case let n as NSNumber: return .number(n.doubleValue)
+    case let s as String: return .string(s)
+    case let a as [Any]: return .array(a.map(jsonValue))
+    case let o as [String: Any]: return .object(o.mapValues(jsonValue))
+    default: return .null
+    }
+}
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data("argo-probe: \(message)\n".utf8))
@@ -54,6 +66,17 @@ do {
                 }
             }
         }
+
+    case "tools":
+        // Runs a search script over the gateway's code-mode tool catalogue (reads tool descriptions only).
+        guard args.count >= 2 else { fail("tools needs a search script") }
+        print(try await gateway.mcp.callTool("portal_codemode_search", arguments: ["code": .string(args[1])]))
+
+    case "read":
+        // One Slack read/search tool call, checked by the read-only whitelist. Prints the raw result.
+        guard args.count >= 3, let object = try? JSONSerialization.jsonObject(with: Data(args[2].utf8)) as? [String: Any]
+        else { fail("read needs a tool name (e.g. slack_read_user_profile) and a JSON object of arguments") }
+        print(try await gateway.slack.run(args[1], object.mapValues(jsonValue)))
 
     default:
         fail(usage)
