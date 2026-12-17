@@ -69,8 +69,11 @@ struct ItemList: View {
             // ImageRenderer cannot draw NSScrollView: render the first screenful plainly.
             rows.frame(height: viewport > 0 ? viewport : nil, alignment: .top).clipped()
         } else {
+            // No scroller while the rows fit: during a row's removal the content and the window
+            // shrink a frame apart, and a scroller that flashes in narrows every row and
+            // relayouts them (user, 2026-12-17).
             ScrollView(.vertical) { rows }
-                .scrollIndicators(.automatic)
+                .scrollIndicators(contentHeight > model.maxListHeight + 1 ? .automatic : .never)
         }
     }
 
