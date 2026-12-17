@@ -2,15 +2,14 @@ import AppKit
 import ArgoCore
 import SwiftUI
 
-/// Root of the floating panel: the window, or the count pill when collapsed / quiet.
-/// Reports its size so the panel can hug it, docked at its top-left corner (the header's mark),
-/// or at its top-right corner for the quiet mark.
+/// Root of the floating panel: the window, or the folded bar when collapsed or empty.
+/// Reports its size so the panel can hug it, docked at its top-right corner.
 struct ArgoRoot: View {
     let model: AppModel
     var onSize: (CGSize) -> Void = { _ in }
 
     var body: some View {
-        PanelFill(trailing: model.showsQuietMark) {
+        PanelFill {
             Group {
                 if model.showsPill {
                     PillView(model: model).fixedSize()
@@ -31,8 +30,6 @@ struct ArgoRoot: View {
 /// instead of where the content's final layout puts them (user, 2026-12-17). The second view is
 /// sized to the content's own (ideal) size: that is the size the panel is fitted to.
 private struct PanelFill: Layout {
-    var trailing: Bool
-
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let ideal = subviews.first?.sizeThatFits(.unspecified) ?? .zero
         return CGSize(width: proposal.width ?? ideal.width, height: proposal.height ?? ideal.height)
@@ -41,7 +38,7 @@ private struct PanelFill: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let content = subviews.first else { return }
         let ideal = content.sizeThatFits(.unspecified)
-        let origin = CGPoint(x: trailing ? bounds.maxX - ideal.width : bounds.minX, y: bounds.minY)
+        let origin = CGPoint(x: bounds.minX, y: bounds.minY)
         content.place(at: origin, proposal: ProposedViewSize(width: ideal.width, height: bounds.height))
         subviews.dropFirst().forEach { $0.place(at: origin, proposal: ProposedViewSize(ideal)) }
     }
@@ -384,33 +381,21 @@ private struct Readout: View {
     }
 }
 
-/// Collapsed: the header bar narrowed to the mark and the count (+ red lamp when Argo can't see
-/// Slack), the mark in the same place (the panel is pinned at its top-left corner). Click
-/// expands, drag moves. Quiet (nothing waits): only the dim frame; "Nothing to address" slides
-/// out on hover, to the left, so the mark itself never moves under the pointer (pinned at its
-/// top-right corner).
+/// Folded: the header bar narrowed to the mark and the count (+ red lamp when Argo can't see
+/// Slack), pinned at the panel's top-right anchor. Click expands, drag moves. With nothing to
+/// address it is the same bar, dimmed: the mark's empty frame and a hollow 0 in the count's
+/// place, so the bar keeps its size and the count lands where the 0 was (R30).
 struct PillView: View {
     let model: AppModel
     /// Draw the hover state (offscreen rendering only).
     var previewHover = false
-
-    var body: some View {
-        if model.showsQuietMark {
-            QuietMark(model: model, previewHover: previewHover)
-        } else {
-            CollapsedHeader(model: model, previewHover: previewHover)
-        }
-    }
-}
-
-private struct CollapsedHeader: View {
-    let model: AppModel
-    let previewHover: Bool
     @ViewState private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
 
     var body: some View {
         let n = model.rows.count
+        let empty = model.showsEmptyBar
         let hover = hovering || previewHover
         HeaderBar(model: model, compact: true) {
             if !model.statusOK {
@@ -419,50 +404,37 @@ private struct CollapsedHeader: View {
             }
             if n > 0 {
                 CountBadge(count: n, size: 12, height: 18)
+            } else if empty {
+                ZeroBadge()
             }
         }
         .foregroundStyle(Theme.ink)
         .background(shape.fill(hover ? Theme.hover : Theme.panel2))
         .clipShape(shape)
         .overlay(shape.strokeBorder(Theme.edge, lineWidth: 1))
+        .opacity(empty ? (hover ? 0.85 : 0.5) : 1)
+        .animation(.easeOut(duration: 0.25), value: hover)
+        // Wakes with the arrival: the fade runs under the mark's "sighted" cue.
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: empty)
         .contentShape(shape)
         .onHover { hovering = $0 }
-        .clickOrDrag(model.panelDrag, label: n > 0 ? "Argo: \(n) to address. Expand" : "Argo. Expand",
+        .clickOrDrag(model.panelDrag,
+                     label: empty ? "Argo: nothing to address. Expand"
+                         : n > 0 ? "Argo: \(n) to address. Expand" : "Argo. Expand",
                      click: model.expand)
-        .help("Click to expand, drag to move")
+        .help(empty ? "Nothing to address. Click to expand, drag to move" : "Click to expand, drag to move")
     }
 }
 
-private struct QuietMark: View {
-    let model: AppModel
-    let previewHover: Bool
-    @ViewState private var hovering = false
-
+/// The count's place while nothing waits: a hollow 0 the size of the count badge.
+private struct ZeroBadge: View {
     var body: some View {
-        let hover = hovering || previewHover
-        Button(action: model.expand) {
-            HStack(spacing: 0) {
-                if hover {
-                    Text("Nothing to address")
-                        .font(Theme.ui(11.5, .semibold))
-                        .foregroundStyle(Theme.ink2)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.leading, 4)
-                        .padding(.trailing, 6)
-                        .transition(.opacity.combined(with: .move(edge: .trailing)))
-                }
-                Sightline(on: false, size: 16, sightToken: model.sightToken)
-            }
-            .padding(.horizontal, 4)
-            .frame(height: 22)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.panel))
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .opacity(hover ? 0.95 : 0.5)
-        }
-        .buttonStyle(.plain)
-        .onHover { h in withAnimation(.easeOut(duration: 0.25)) { hovering = h } }
-        .help("Nothing to address")
-        .accessibilityLabel("Argo: nothing to address. Expand")
+        Text("0")
+            .font(Theme.ui(12, .bold))
+            .monospacedDigit()
+            .foregroundStyle(Theme.ink3)
+            .padding(.horizontal, 5)
+            .frame(minWidth: 18, minHeight: 18)
+            .overlay(Capsule().strokeBorder(Theme.ink3.opacity(0.7), lineWidth: 1))
     }
 }

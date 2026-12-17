@@ -3,8 +3,8 @@ import ArgoCore
 import SwiftUI
 
 /// Debug: `Argo --render-png <dir>` draws the main states offscreen to PNG files and exits.
-/// Lets an agent check layout without screen capture. Live hover is not rendered (the quiet
-/// mark's hover state is drawn on purpose in `quiet-hover`).
+/// Lets an agent check layout without screen capture. Live hover is not rendered (the empty
+/// bar's hover state is drawn on purpose in `empty-bar-hover`).
 @MainActor
 enum RenderCommand {
     static func run(into dir: String) {
@@ -44,8 +44,8 @@ enum RenderCommand {
         pillOut.debugSet(fresh: [:], collapsed: true)
         out(pillOut, "pill-signedout")
 
-        out(AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600)), "quiet")
-        out(AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600)), "quiet-hover", hover: true)
+        out(AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600)), "empty-bar")
+        out(AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600)), "empty-bar-hover", hover: true)
 
         let empty = AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600))
         empty.expand()
@@ -101,10 +101,12 @@ enum RenderCommand {
     }
 
     private static func render(_ model: AppModel, _ name: String, hover: Bool, into dir: URL) -> Bool {
-        let root: AnyView = hover ? AnyView(PillView(model: model, previewHover: true).fixedSize()) : AnyView(ArgoRoot(model: model))
+        // The folded bars drawn on their own, so they pin at the top-right like the panel does.
+        let root: AnyView = model.showsPill ? AnyView(PillView(model: model, previewHover: hover).fixedSize())
+                                            : AnyView(ArgoRoot(model: model))
         let view = root
-            // Same pinning as the panel: header states at the window's left edge, quiet at its right.
-            .frame(width: Theme.width, alignment: model.showsQuietMark ? .topTrailing : .topLeading)
+            // Same pinning as the panel: every state at the window's top-right corner.
+            .frame(width: Theme.width, alignment: .topTrailing)
             .padding(.leading, 40)
             .padding(20)
             .background(LinearGradient(colors: [Color(hex: 0x6F8790), Color(hex: 0x47606A), Color(hex: 0x2E434C)],

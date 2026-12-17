@@ -52,7 +52,7 @@ final class AppModel {
     /// The last successful check, kept for the status strip while signed out.
     private(set) var lastCheck: Date?
     private(set) var collapsed = false
-    /// The user opened the empty window from the quiet mark; it stays until collapsed.
+    /// The user opened the empty window from the empty bar; it stays until collapsed.
     private(set) var openedEmpty = false
     private(set) var toast: Toast?
     /// The toast is fading out in its place; it is dropped after (the window keeps its height).
@@ -112,11 +112,11 @@ final class AppModel {
         }
     }
     var undoPending: Bool { toast?.canUndo == true }
-    /// Nothing waits: only the faint mark at the screen edge.
+    /// Nothing waits: the window folds into its bar, dimmed.
     var quiet: Bool { rows.isEmpty && !undoPending && !openedEmpty && statusOK && setup == nil && tips == nil }
     var showsPill: Bool { collapsed || quiet }
-    /// The pill is the faint quiet mark (pinned at its right edge), not the collapsed header.
-    var showsQuietMark: Bool { showsPill && rows.isEmpty && statusOK && setup == nil && tips == nil }
+    /// The folded bar is the dimmed empty bar: nothing to address and Slack in view (R30).
+    var showsEmptyBar: Bool { showsPill && rows.isEmpty && statusOK && setup == nil && tips == nil }
     /// A sample portrait instead of a photo file (fake mode only).
     func samplePortrait(_ userId: String) -> Bool {
         (source as? SamplePortraits)?.hasSamplePortrait(userId) ?? false
@@ -142,7 +142,6 @@ final class AppModel {
             }
         }
         restoring = nil
-        let wasEmpty = rows.isEmpty
         now = Date()
         avatarToken += 1
 
@@ -153,7 +152,8 @@ final class AppModel {
             fresh.merge(arrived) { $1 }
             unseen.append(contentsOf: arrived.keys.filter { !unseen.contains($0) })
             sightToken += 1
-            if wasEmpty { collapsed = false }  // the quiet mark opens into the window
+            // From the empty bar: a window that was open when the list emptied opens again
+            // (`collapsed` is still false); a folded one wakes as the folded bar.
             let ids = Array(arrived.keys)
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(5.2))

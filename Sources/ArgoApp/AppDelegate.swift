@@ -347,9 +347,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.image = SightlineImage.make(on: n > 0)
         statusItem.button?.title = n > 0 ? " \(n)" : ""
         statusItem.button?.toolTip = n > 0 ? "Argo: \(n) to address" : "Argo: nothing to address"
-        let quiet = model.showsPill && n == 0
-        if panel.hasShadow == quiet {
-            panel.hasShadow = !quiet
+        // The dimmed empty bar sits flat on the desktop; it gets its shadow back when it wakes.
+        let flat = model.showsEmptyBar
+        if panel.hasShadow == flat {
+            panel.hasShadow = !flat
         }
         panel.invalidateShadow()
     }
