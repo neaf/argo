@@ -38,7 +38,7 @@ struct SetupCard: View {
         case .saving, .slack:
             Title(setup.stage == .saving ? "Saving your sign-in" : "Finding Slack on the gateway")
             Para(Text("Signed in to ") + Text(setup.host).fontWeight(.bold).foregroundColor(Theme.ink) + Text("."))
-            KeychainNote()
+            if !LoginStorage.usesFile { KeychainNote() }  // dev builds keep the login in a file: no prompt
             ProgressList(rows: setup.progress)
             Actions { Button("Cancel", action: model.setupCancel).buttonStyle(OutlineButtonStyle()) }
         case .approval:

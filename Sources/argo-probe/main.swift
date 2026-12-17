@@ -45,7 +45,7 @@ do {
             print("If no browser opened, visit: \(url.absoluteString)")
             Gateway.openInBrowser(url)
         }
-        print("signed in (credentials saved to Keychain service dev.argo.gateway)")
+        print(LoginStorage.usesFile ? "signed in (login saved to the dev login file)" : "signed in (credentials saved to Keychain service dev.argo.gateway)")
 
     case "logout":
         try await gateway.auth.signOut()

@@ -28,7 +28,7 @@ public struct SetupBackend: Sendable {
     }
 
     /// The real gateway, one `Gateway` per endpoint so the MCP session carries across steps.
-    public static func live(store: CredentialStore = KeychainCredentialStore()) -> SetupBackend {
+    public static func live(store: CredentialStore = LoginStorage.store) -> SetupBackend {
         let gateways = GatewayCache(store: store)
         return SetupBackend(
             check: { await Gateway.check($0) },
@@ -152,7 +152,7 @@ private final class GatewayCache: @unchecked Sendable {
     public var onConnected: ((Connection) -> Void)?
 
     /// How long the keychain line stays up before the write, so it is read before macOS asks.
-    public var keychainPause: Duration = .milliseconds(1200)
+    public var keychainPause: Duration = LoginStorage.usesFile ? .zero : .milliseconds(1200)
     /// How long Argo waits for Slack's approval page, and how often it looks.
     public var approvalTimeout: Duration = .seconds(300)
     public var approvalInterval: Duration = .seconds(4)
