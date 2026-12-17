@@ -27,7 +27,7 @@ struct ArgoRoot: View {
 }
 
 /// Lays the content out at the panel's real height, so while the panel's height glides (a frame
-/// at a time, `PanelHeightAnimator`) the toast and the status strip stay on its bottom edge
+/// at a time, `PanelHeightAnimator`) the status strip stays on its bottom edge
 /// instead of where the content's final layout puts them (user, 2026-12-17). The second view is
 /// sized to the content's own (ideal) size: that is the size the panel is fitted to.
 private struct PanelFill: Layout {
@@ -92,21 +92,9 @@ struct ArgoWindow: View {
         // Mid-glide, a panel taller than the content's layout leaves its extra height here, so
         // the footer stays on the panel's bottom edge.
         Spacer(minLength: 0)
-        footer
-    }
-
-    /// The toast and the status strip, one block on the panel's bottom edge (`PanelFill`): while
-    /// the panel's height glides it rides with the edge as a unit. The toast fades in and out in
-    /// its place in the block, never sliding on its own (user, 2026-12-17).
-    private var footer: some View {
-        VStack(spacing: 0) {
-            if let toast = model.toast {
-                ToastBar(toast: toast, undo: model.undo)
-                    .opacity(model.toastFading ? 0 : 1)
-                    .transition(.opacity)
-            }
-            Readout(model: model)
-        }
+        // The status strip, on the panel's bottom edge (`PanelFill`). The hint after a row
+        // action shows inside it, so it never changes the list's or the window's height.
+        Readout(model: model)
     }
 }
 
@@ -263,41 +251,70 @@ private struct EmptyNote: View {
     }
 }
 
-/// Undo toast above the status strip.
-private struct ToastBar: View {
-    let toast: AppModel.Toast
+/// The status strip's last cell during the hint: "Undo ⌘Z", the whole cell the click target,
+/// lit like a row on hover.
+private struct UndoCell: View {
     let undo: () -> Void
+    @ViewState private var hovering = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text(toast.message)
-                .font(Theme.ui(12))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 0)
-            if toast.canUndo {
-                Button(action: undo) {
-                    HStack(spacing: 4) {
-                        Text("Undo")
-                        Text("⌘Z").font(Theme.mono(10.5, .medium)).foregroundStyle(Theme.ink3)
-                    }
-                }
-                .buttonStyle(OutlineButtonStyle())
-                .help("Undo (⌘Z)")
+        Button(action: undo) {
+            HStack(spacing: 6) {
+                Text("Undo").fontWeight(.bold).foregroundStyle(Theme.ink)
+                Text("⌘Z").foregroundStyle(Theme.ink3)
             }
+            .padding(EdgeInsets(top: 7, leading: 12, bottom: 6, trailing: 12))  // the strip's cells
+            .frame(maxHeight: .infinity)
+            .background(hovering ? Theme.hover : .clear)
+            .contentShape(Rectangle())
         }
-        .padding(EdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 10))
-        .frame(minHeight: 38)
-        .overlay(alignment: .top) { Rule() }
-        .accessibilityElement(children: .contain)
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Undo (⌘Z)")
+        .accessibilityLabel("Undo")
     }
 }
 
-/// The status strip: link state with its lamp, last check, oldest waiting.
+extension View {
+    /// Keeps the view's space but draws nothing and takes no clicks.
+    @ViewBuilder fileprivate func hidden(_ hide: Bool) -> some View {
+        if hide { hidden() } else { self }
+    }
+}
+
+/// The status strip: link state with its lamp, last check, oldest waiting. After a row action
+/// the hint takes its place for a few seconds (user, 2026-12-17): the first two cells merge
+/// into the message, and the last cell becomes Undo (empty when there is nothing to undo).
+/// The two cross-fade in place; both are one line in the same type and padding, so the
+/// strip's size never changes and nothing else moves.
 private struct Readout: View {
     let model: AppModel
 
+    private var hinting: Bool { model.toast != nil && !model.toastFading }
+
     var body: some View {
+        ZStack {
+            readout
+                .opacity(hinting ? 0 : 1)
+                .allowsHitTesting(!hinting)
+                .accessibilityHidden(hinting)
+            hint
+                .opacity(hinting ? 1 : 0)
+                .allowsHitTesting(hinting)
+                .accessibilityHidden(!hinting)
+        }
+        .animation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeOut(duration: 0.15),
+                   value: hinting)
+        .font(Theme.mono(11))
+        .monospacedDigit()
+        .foregroundStyle(Theme.ink2)
+        .lineLimit(1)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Theme.panel2)
+        .overlay(alignment: .top) { Rule() }
+    }
+
+    private var readout: some View {
         HStack(spacing: 0) {
             cell {
                 Lamp(ok: model.statusOK)
@@ -310,17 +327,39 @@ private struct Readout: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             divider
-            cell {
-                Text("Oldest ") + Text(oldest).fontWeight(.bold).foregroundStyle(Theme.ink)
-            }
+            oldestCell
         }
-        .font(Theme.mono(11))
-        .monospacedDigit()
-        .foregroundStyle(Theme.ink2)
-        .lineLimit(1)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(Theme.panel2)
-        .overlay(alignment: .top) { Rule() }
+    }
+
+    /// "Marked addressed: Maya Okafor" reads like the strip's own cells: the label, then the
+    /// name in bold, from the rows' 14 pt edge; Undo (⌘Z) fills the last cell.
+    private var hint: some View {
+        HStack(spacing: 0) {
+            cell {
+                hintText.truncationMode(.tail)
+            }
+            .padding(.leading, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            divider
+            // Nothing to undo ("Back in the list"): the last cell stays empty (user).
+            UndoCell(undo: model.undo)
+                .hidden(model.toast?.canUndo != true)
+        }
+    }
+
+    private var hintText: Text {
+        let message = model.toast?.message ?? ""
+        guard let colon = message.range(of: ": ") else {
+            return Text(message).fontWeight(.bold).foregroundStyle(Theme.ink)
+        }
+        return Text(message[..<colon.upperBound])
+            + Text(message[colon.upperBound...]).fontWeight(.bold).foregroundStyle(Theme.ink)
+    }
+
+    private var oldestCell: some View {
+        cell {
+            Text("Oldest ") + Text(oldest).fontWeight(.bold).foregroundStyle(Theme.ink)
+        }
     }
 
     private func cell<C: View>(@ViewBuilder _ content: () -> C) -> some View {

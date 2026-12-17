@@ -28,6 +28,10 @@ enum RenderCommand {
         if let id = toast.rows.first(where: { $0.isGroup })?.id { toast.debugSet(fresh: [id: .updated]) }
         out(toast, "toast-fresh")
 
+        let back = AppModel(source: FakeSource(scenario: .few, arrivalsEvery: 3600))
+        back.debugSet(toast: "Back in the list: Maya Okafor", canUndo: false)
+        out(back, "toast-back")
+
         let signedOut = AppModel(source: FakeSource(scenario: .signedout))
         signedOut.debugSet(lastCheck: Date().addingTimeInterval(-34 * 60))
         out(signedOut, "signedout")

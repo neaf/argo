@@ -270,7 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard s.width > 0, s.height > 0,
               s != panel.frame.size || leading != panel.pinsLeading || heightAnimator.isRunning else { return }
         panel.pinsLeading = leading
-        // A row change, undo, arrival or the toast leaving glides with the rows; folding,
+        // A row change, undo or arrival glides with the rows; folding,
         // unfolding and anything under Reduce Motion resize at once.
         heightAnimator.resize(to: s, motion: model.recentHeightMotion)
     }

@@ -5,18 +5,18 @@ import QuartzCore
 /// `--bench-height N` (debug, with `--fake busy`): marks the first row addressed and undoes it,
 /// N times, and prints how the panel's height moves while the rows animate, then exits.
 /// Silent unless passed. First it marks rows addressed until the rest fit without scrolling, so
-/// each removal changes the height, then waits for the toast to leave, so the first removal
-/// brings the toast in. Recorded from the action call, for 700 ms:
+/// each removal changes the height, then waits for the hint in the status strip to leave, so
+/// the first removal brings the hint in. Recorded from the action call, for 700 ms:
 /// - server: the window's height as the window server has it (polled off the main thread
 ///   every 1 ms), i.e. what is on screen;
 /// - content: every ~4 ms on the main thread, the depth of the lowest visible SwiftUI layer
 ///   (its presentation, so animations show), i.e. where the drawn window ends;
 /// - fits: each size SwiftUI handed to the panel's fit;
-/// - toast, strip: with each content sample, how far the toast's and the status strip's top
-///   rules sit above the window's bottom edge (window height in the same frame).
+/// - strip: with each content sample, how far the status strip's top rule sits above the
+///   window's bottom edge (window height in the same frame).
 /// Per removal / undo it prints the height steps the server saw (a jump is one big step), the
 /// largest step, the content-to-window gap (negative: the window cuts the content off) and the
-/// toast's and strip's ranges (one value each: they ride with the window's bottom edge);
+/// strip's range (one value: it rides with the window's bottom edge);
 /// the first cycle (`-v`: every cycle) also prints the traces. Nothing is captured from the
 /// screen and no input is synthesized. Launched from a background-priority shell, timers fire
 /// only every ~100 ms: lift it with `taskpolicy -B -p <pid>` right after launch.
@@ -31,9 +31,9 @@ final class HeightBench {
     private weak var window: NSWindow?
     private var content: [Sample] = []
     /// Per content sample: the window's height at that moment (its content view's), and the
-    /// depths of the two lowest panel-wide rules (the toast's top rule, then the status strip's),
-    /// so their distance to the window's bottom edge shows.
-    private var rules: [(t: Double, window: CGFloat, toast: CGFloat?, strip: CGFloat?)] = []
+    /// depth of the lowest panel-wide rule (the status strip's top rule), so its distance to the
+    /// window's bottom edge shows.
+    private var rules: [(t: Double, window: CGFloat, strip: CGFloat?)] = []
     private var fits: [Sample] = []
     private var start = CACurrentMediaTime()
 
@@ -92,7 +92,7 @@ final class HeightBench {
                     try? await Task.sleep(for: .milliseconds(300))
                 }
             }
-            // The toast leaving on its own, recorded from when it goes.
+            // The hint leaving on its own, recorded from when it goes.
             while model.toast != nil { try? await Task.sleep(for: .milliseconds(2)) }
             content = []
             rules = []
@@ -100,7 +100,7 @@ final class HeightBench {
             let before = window.frame.height
             start = CACurrentMediaTime()
             let (server, drift) = await Task.detached { [start] in Self.poll(id, from: start) }.value
-            lines.append(summary("toast out", before: before, server: server, drift: drift, trace: true))
+            lines.append(summary("hint out", before: before, server: server, drift: drift, trace: true))
             timer.invalidate()
             print("bench-height n=\(count) reduce-motion \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")
             lines.forEach { print($0) }
@@ -114,7 +114,7 @@ final class HeightBench {
         let (depth, thin) = Self.contentDepth(view)
         content.append(Sample(t: t, value: depth))
         let lowest = thin.sorted(by: >)
-        rules.append((t, view.bounds.height, lowest.count > 1 ? lowest[1] : nil, lowest.first))
+        rules.append((t, view.bounds.height, lowest.first))
     }
 
     /// The window's height on the window server, each time it changes, for 700 ms.
@@ -152,7 +152,7 @@ final class HeightBench {
             if r.width > root.bounds.width - 8, r.height > 0, "\(type(of: layer))" != "NSViewBackingLayer" {
                 depth = max(depth, d)
             }
-            // Rules (Theme.rule, 1 pt, panel-wide) outside the list: the toast's and the strip's.
+            // Rules (Theme.rule, 1 pt, panel-wide) outside the list: the header's and the strip's.
             if r.width > root.bounds.width - 8, r.height > 0, r.height < 1.5,
                !thin.contains(where: { abs($0 - d) < 0.25 }) {
                 thin.append(d)
@@ -170,19 +170,16 @@ final class HeightBench {
         let steps = zip(heights, heights.dropFirst()).map { abs($1 - $0) }
         // The window on the server at each content sample, minus the drawn content.
         let gaps = content.map { c in (server.last { $0.t <= c.t }?.value ?? before) - c.value }
-        // How far the toast's and the strip's top rules sit above the window's bottom edge, both
-        // read in the same frame: steady when they ride with the window.
-        func above(_ depth: (CGFloat?, CGFloat?) -> CGFloat?) -> [Sample] {
-            rules.compactMap { r in depth(r.toast, r.strip).map { Sample(t: r.t, value: r.window - $0) } }
-        }
-        let toast = above { t, _ in t }, strip = above { _, s in s }
+        // How far the strip's top rule sits above the window's bottom edge, both read in the
+        // same frame: steady when it rides with the window.
+        let strip = rules.compactMap { r in r.strip.map { Sample(t: r.t, value: r.window - $0) } }
         func range(_ v: [Sample]) -> String {
             String(format: "%.0f…%.0f", v.map(\.value).min() ?? 0, v.map(\.value).max() ?? 0)
         }
         var line = String(format: "%@ %.0f→%.0f: %d steps, max step %.0f pt, top moved %.0f pt, fits %d,"
-                          + " window-content gap %.0f…%.0f pt, toast %@ / strip %@ pt above the bottom",
+                          + " window-content gap %.0f…%.0f pt, strip %@ pt above the bottom",
                           label, before, heights.last ?? before, steps.count, steps.max() ?? 0, drift, fits.count,
-                          gaps.min() ?? 0, gaps.max() ?? 0, range(toast), range(strip))
+                          gaps.min() ?? 0, gaps.max() ?? 0, range(strip))
         if trace {
             func list(_ v: [Sample]) -> String {
                 var shown: [Sample] = []
@@ -192,7 +189,6 @@ final class HeightBench {
             line += "\n    server  " + list(server)
             line += "\n    content " + list(content)
             line += "\n    fits    " + list(fits)
-            line += "\n    toast   " + list(toast)
             line += "\n    strip   " + list(strip)
         }
         return line

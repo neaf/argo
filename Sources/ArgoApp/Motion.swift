@@ -13,8 +13,6 @@ struct Motion {
     static let rowChange = Motion(duration: 0.22, x1: 0, y1: 0, x2: 0.58, y2: 1)
     /// A new message sliding in.
     static let arrival = Motion(duration: 0.35, x1: 0.2, y1: 0.8, x2: 0.2, y2: 1)
-    /// The window closing the toast's space, once the toast has faded.
-    static let toastOut = Motion(duration: 0.2, x1: 0, y1: 0, x2: 0.58, y2: 1)
 
     var animation: Animation { .timingCurve(x1, y1, x2, y2, duration: duration) }
 

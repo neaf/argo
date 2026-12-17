@@ -55,7 +55,7 @@ final class AppModel {
     /// The user opened the empty window from the quiet mark; it stays until collapsed.
     private(set) var openedEmpty = false
     private(set) var toast: Toast?
-    /// The toast is fading out in its place; it leaves the layout (and the window shrinks) after.
+    /// The toast is fading out in its place; it is dropped after (the window keeps its height).
     private(set) var toastFading = false
     /// Rows still showing their arrival wash and "New" tag.
     private(set) var fresh: [DisplayRow.ID: Fresh] = [:]
@@ -289,16 +289,14 @@ final class AppModel {
         toastTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(canUndo ? 6 : 2.6))
             guard !Task.isCancelled, let self else { return }
-            // Fade first, in its place in the footer; then the window's height glides back
-            // with nothing left to draw, so the footer stays one block (user, 2026-12-17).
+            // Fade in its place over the rows, then drop it. It floats over the list and takes
+            // no layout, so neither step changes the window's height (user, 2026-12-17).
             let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             withAnimation(reduce ? nil : .easeOut(duration: Self.toastFade)) { self.toastFading = true }
             if !reduce { try? await Task.sleep(for: .seconds(Self.toastFade)) }
             guard !Task.isCancelled else { return }
-            withAnimation(self.motion(.toastOut)) {
-                self.toast = nil
-                self.toastFading = false
-            }
+            self.toast = nil
+            self.toastFading = false
         }
     }
 
