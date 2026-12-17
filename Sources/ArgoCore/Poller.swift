@@ -17,7 +17,7 @@ extension SlackClient: ItemFetching {
 
 /// One poll step and the timing rules around it (architecture.md "Poller").
 public struct Poller: Sendable {
-    public static let interval: TimeInterval = 3 * 60  // user's choice, 2026-12-17
+    public static let interval: TimeInterval = 60  // user's choice, 2026-12-17
     public static let overlap: TimeInterval = 120
     public static let firstRunLookback: TimeInterval = 24 * 3600
     public static let maxBackoff: TimeInterval = 15 * 60
