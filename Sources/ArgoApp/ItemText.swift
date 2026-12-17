@@ -14,7 +14,11 @@ enum SlackText {
     private static let angle = try! NSRegularExpression(pattern: "<([^<>]+)>")
     private static let bold = try! NSRegularExpression(pattern: "(?<![\\w*])\\*([^*\\n]+)\\*(?![\\w*])")
     private static let space = try! NSRegularExpression(pattern: "\\s+")
-    private static let tokens = try! NSRegularExpression(pattern: "`([^`]+)`|(@[\\p{L}\\p{N}._-]+)")
+    /// A resolved mention (`<@U…|Ada Quill>`, a group) keeps its whole name, spaces included,
+    /// between these two private-use characters until `highlight` turns it into one bold run.
+    private static let mentionStart: Character = "\u{E000}", mentionEnd: Character = "\u{E001}"
+    private static let tokens = try! NSRegularExpression(
+        pattern: "`([^`]+)`|\\x{E000}([^\\x{E000}\\x{E001}]*)\\x{E001}|(@[\\p{L}\\p{N}._-]+)")
 
     static func parse(_ raw: String) -> Parsed {
         var code: String?
@@ -33,18 +37,24 @@ enum SlackText {
         return Parsed(preview: highlight(text), code: code?.isEmpty == true ? nil : code)
     }
 
-    /// `<@U123|sam>`, `<#C1|backend>`, `<!here>`, `<https://x|label>`.
+    /// `<@U123|Ada Quill>`, `<#C1|backend>`, `<!here>`, `<!subteam^S1|@team-name>`, `<https://x|label>`.
     private static func slackToken(_ body: String) -> String {
         let parts = body.split(separator: "|", maxSplits: 1).map(String.init)
         let label = parts.count > 1 ? parts[1] : nil
         switch body.first {
-        case "@": return "@" + (label ?? "someone")
+        case "@": return mention(label ?? "someone")
         case "#": return "#" + (label ?? "channel")
         case "!":
             let name = parts[0].dropFirst().split(separator: "^").first.map(String.init) ?? ""
-            return "@" + (label ?? name)
+            // A user group arrives as `<!subteam^S…>`, with its handle only sometimes.
+            return mention(label ?? (name == "subteam" ? "group" : name))
         default: return label ?? parts[0]
         }
+    }
+
+    private static func mention(_ name: String) -> String {
+        let bare = name.hasPrefix("@") ? String(name.dropFirst()) : name
+        return String(mentionStart) + "@" + bare + String(mentionEnd)
     }
 
     private static func decodeEntities(_ s: String) -> String {
@@ -57,23 +67,26 @@ enum SlackText {
         var out = AttributedString()
         let ns = text as NSString
         var cursor = 0
+        // A marker cut off by a code span must not show.
+        func plain(_ s: String) -> String { s.filter { $0 != mentionStart && $0 != mentionEnd } }
         for m in tokens.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             if m.range.location > cursor {
-                out += AttributedString(ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor)))
+                out += AttributedString(plain(ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor))))
             }
             if m.range(at: 1).location != NSNotFound {
-                var a = AttributedString(ns.substring(with: m.range(at: 1)))
+                var a = AttributedString(plain(ns.substring(with: m.range(at: 1))))
                 a.font = Theme.mono(11.5)
                 a.backgroundColor = Theme.panel2
                 out += a
             } else {
-                var a = AttributedString(ns.substring(with: m.range(at: 2)))
+                let group = m.range(at: 2).location != NSNotFound ? 2 : 3
+                var a = AttributedString(ns.substring(with: m.range(at: group)))
                 a.font = Theme.ui(12.5, .bold)
                 out += a
             }
             cursor = m.range.location + m.range.length
         }
-        if cursor < ns.length { out += AttributedString(ns.substring(from: cursor)) }
+        if cursor < ns.length { out += AttributedString(plain(ns.substring(from: cursor))) }
         return out
     }
 
@@ -141,14 +154,6 @@ enum RowLabels {
         if m < 60 { return "\(m)m" }
         if m < 1440 { return "\(m / 60)h " + String(format: "%02dm", m % 60) }
         return "\(m / 1440)d \((m % 1440) / 60)h"
-    }
-
-    /// `14:26`, or `Tue 14:26` before today.
-    static func clock(_ date: Date, now: Date) -> String {
-        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-        let hm = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
-        if Calendar.current.isDate(date, inSameDayAs: now) { return hm }
-        return date.formatted(.dateTime.weekday(.abbreviated)) + " " + hm
     }
 
     /// `14:32:05` for the status strip.

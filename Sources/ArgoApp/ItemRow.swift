@@ -31,7 +31,7 @@ struct ItemRow: View {
     var body: some View {
         let name = RowLabels.name(row)
         let stale = !model.statusOK
-        HStack(alignment: .top, spacing: 9) {
+        HStack(alignment: .top, spacing: 11) {
             RowAvatar(row: row, model: model, hovering: hovering)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -43,10 +43,12 @@ struct ItemRow: View {
                         if tagOn { NewTag().transition(.opacity) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(RowLabels.clock(row.last.date, now: model.now))
-                        .font(Theme.mono(11.5))
+                    Text(RowLabels.age(row.oldest, now: model.now))
+                        .font(Theme.mono(11))
                         .monospacedDigit()
+                        .foregroundStyle(Theme.ink2)
                         .fixedSize()
+                        .help("Waiting")
                 }
                 .frame(height: 17)
                 HStack(alignment: .center, spacing: 6) {
@@ -67,27 +69,21 @@ struct ItemRow: View {
                             .help("Messages waiting")
                     }
                     Spacer(minLength: 0)
-                    Text(RowLabels.age(row.oldest, now: model.now))
-                        .font(Theme.mono(11))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.ink3)
-                        .fixedSize()
-                        .help("Waiting")
                 }
                 .frame(height: 15)
-                .padding(.top, 2)
+                .padding(.top, 3)
                 if !parsed.preview.characters.isEmpty || row.isGroup {
                     preview
                         .font(Theme.ui(12.5))
-                        .lineSpacing(1.8)
+                        .lineSpacing(2.2)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 5)
+                        .padding(.top, 7)
                 }
                 if let code = parsed.code {
                     Snippet(code: code)
-                        .padding(.top, 6)
+                        .padding(.top, 7)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -110,7 +106,7 @@ struct ItemRow: View {
                 .accessibilityLabel("Open in Slack")
             }
         }
-        .padding(EdgeInsets(top: 9, leading: 12, bottom: 10, trailing: 8))
+        .padding(EdgeInsets(top: 12, leading: 14, bottom: 13, trailing: 10))
         .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(stale ? 0.62 : 1)
         .background {
