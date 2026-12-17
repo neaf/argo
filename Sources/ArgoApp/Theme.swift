@@ -24,6 +24,8 @@ enum Theme {
     static let bad = Color(hex: 0xFF6B60)
     /// `color-mix(in srgb, --bad 13%, --panel)`.
     static let bannerBad = Color(hex: 0x496651)
+    /// `color-mix(in srgb, --bad 35%, --panel)`: the setup alert's edge.
+    static let alertEdge = Color(hex: 0x776755)
     static let shadowColor = Color(hex: 0x04140E)
     static let edge = Color(hex: 0x041810).opacity(0.55)
 

@@ -58,11 +58,29 @@ final class ArgoPanel: NSPanel {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "z" {
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        // Argo has no Edit menu (an accessory app shows no menu bar), so the setup field gets
+        // its editing keys here: paste, copy, cut, select all, undo.
+        if firstResponder is NSText, let action = Self.editAction(mods: mods, key: key) {
+            return NSApp.sendAction(action, to: nil, from: self)
+        }
+        if mods == .command, key == "z" {
             onUndo?()
             return true
         }
         return super.performKeyEquivalent(with: event)
+    }
+
+    private static func editAction(mods: NSEvent.ModifierFlags, key: String?) -> Selector? {
+        switch (mods, key) {
+        case (.command, "v"): #selector(NSText.paste(_:))
+        case (.command, "c"): #selector(NSText.copy(_:))
+        case (.command, "x"): #selector(NSText.cut(_:))
+        case (.command, "a"): #selector(NSText.selectAll(_:))
+        case (.command, "z"): Selector(("undo:"))
+        case ([.command, .shift], "z"): Selector(("redo:"))
+        default: nil
+        }
     }
 }
 
@@ -79,16 +97,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             RenderCommand.run(into: args[i + 1])
             exit(0)
         }
-        // `--fake` never touches the Keychain login or state.json: only LiveSource does.
-        let source: ItemSource
-        if let fake = FakeSource.fromArguments(args) {
-            source = fake
+        // `--fake` never touches the Keychain login, state.json or connection.json: only
+        // LiveSource and the live setup do. `--fake setup` walks setup with scripted answers.
+        if let i = args.firstIndex(of: "--fake") {
+            isFake = true
+            if args.indices.contains(i + 1), args[i + 1] == "setup" {
+                model = AppModel(source: IdleSource())
+                beginSetup(isChange: false)
+            } else {
+                model = AppModel(source: FakeSource.fromArguments(args)!)
+                model.connectionHost = "mcp-gateway.example.com"
+            }
+        } else if let connection = connections.loadOrMigrate(credentials: { try? KeychainCredentialStore().load() }) {
+            // Set up before (or a login from a build without setup): the list starts at once, and
+            // a login that stopped working opens the sign-in by itself (R14).
+            model = AppModel(source: IdleSource())
+            startList(connection)
         } else {
-            let live = LiveSource()
-            live.start()  // polls only with a stored login; signed out it opens the sign-in once by itself
-            source = live
+            // First open: no sign-in opens by itself until setup has a connection (R14, R21).
+            model = AppModel(source: IdleSource())
+            beginSetup(isChange: false)
         }
-        model = AppModel(source: source)
+        if !isFake {
+            model.applyLaunchAtLogin = { [weak self] on in self?.setLaunchAtLogin(on) }
+        }
+        model.onSetupCancelled = { [weak self] in self?.live?.start() }
         model.panelDrag = makePanelDrag()
         buildPanel()
         buildStatusItem()
@@ -98,6 +131,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated { self?.dock() }
         }
         ToggleBench.fromArguments(args)?.run(window: panel) { [weak self] in self?.toggleWindow() }
+    }
+
+    // MARK: Connection and setup
+
+    private var isFake = false
+    private var live: LiveSource?
+    private var connections: ConnectionStore { isFake ? fakeConnections : ConnectionStore() }
+    private lazy var fakeConnections = FakeSetup.connections
+
+    /// The list on a saved connection.
+    private func startList(_ connection: Connection) {
+        model.connectionHost = connection.host
+        if isFake {
+            model.use(FakeSource(scenario: .few))
+            return
+        }
+        live?.stop()
+        let source = LiveSource(gateway: Gateway(endpoint: connection.endpoint))
+        live = source
+        model.use(source)
+        source.start()  // polls with the stored login; signed out it opens the sign-in once by itself
+    }
+
+    /// The setup card: at first open, or from Change Connection… (filled in with the address).
+    private func beginSetup(isChange: Bool) {
+        var address = ""
+        if isChange {
+            address = connections.load()?.endpoint.absoluteString ?? ""
+        } else if !isFake, let unfinished = (try? KeychainCredentialStore().load())?.resource {
+            address = unfinished.absoluteString  // a setup that signed in but did not finish
+        }
+        let flow = SetupFlow(backend: isFake ? FakeSetup.backend() : .live(), connections: connections,
+                             address: address, isChange: isChange)
+        flow.onConnected = { [weak self] connection in self?.startList(connection) }
+        // The new sign-in replaces the keychain login; the old list must not poll with it.
+        if isChange { live?.stop() }
+        model.beginSetup(flow)
+        if panel != nil, !panel.isVisible { panel.orderFrontRegardless() }
+    }
+
+    private func setLaunchAtLogin(_ on: Bool) {
+        let service = SMAppService.mainApp
+        guard (service.status == .enabled) != on else { return }
+        toggleLogin()
     }
 
     // MARK: Panel
@@ -266,22 +343,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             panel.hasShadow = !quiet
         }
         panel.invalidateShadow()
+        if model.tips != nil {
+            let x = menuIconX()
+            if model.menuIconX != x { model.menuIconX = x }
+        }
+    }
+
+    /// The menu-bar icon's centre from the open window's left edge, so the tips card's lines
+    /// stop under it (nil when the icon is not on the window's screen).
+    private func menuIconX() -> CGFloat? {
+        guard let icon = statusItem.button?.window?.frame, let anchor = panel.anchor,
+              icon.minX >= (panel.screen?.frame.minX ?? -.infinity), icon.maxX <= (panel.screen?.frame.maxX ?? .infinity)
+        else { return nil }
+        return icon.midX - (anchor.x - Theme.width)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let state = NSMenuItem(title: model.statusSummary, action: nil, keyEquivalent: "")
-        state.isEnabled = false
-        menu.addItem(state)
+        func add(_ title: String, _ action: Selector?) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.isEnabled = action != nil
+            menu.addItem(item)
+        }
+        let inSetup = model.setup != nil
+        if let host = model.connectionHost, !inSetup {
+            add(model.source.selfName.map { "\(host), as \($0)" } ?? host, nil)
+        }
+        add(inSetup ? "Setting up Argo" : model.statusSummary, nil)
         menu.addItem(.separator())
-        let show = NSMenuItem(title: panel.isVisible ? "Hide Argo" : "Show Argo",
-                              action: #selector(toggleWindow), keyEquivalent: "")
-        show.target = self
-        menu.addItem(show)
-        if model.canSignIn {
-            let sign = NSMenuItem(title: "Sign in to Slack…", action: #selector(signIn), keyEquivalent: "")
-            sign.target = self
-            menu.addItem(sign)
+        add(panel.isVisible ? "Hide Argo" : "Show Argo", #selector(toggleWindow))
+        if !inSetup {
+            add("Show Tips", #selector(showTips))
+            if model.canSignIn { add("Sign in to Slack…", #selector(signIn)) }
+            menu.addItem(.separator())
+            add("Change Connection…", #selector(changeConnection))
+            if !model.isSignedOut { add("Sign Out", #selector(signOut)) }
         }
         menu.addItem(.separator())
         let login = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
@@ -301,6 +398,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func signIn() {
         if !panel.isVisible { panel.orderFrontRegardless() }
         model.signIn()
+    }
+
+    @objc private func showTips() {
+        model.menuIconX = menuIconX()
+        model.showTips()
+        if !panel.isVisible { panel.orderFrontRegardless() }
+    }
+
+    @objc private func changeConnection() {
+        beginSetup(isChange: true)
+    }
+
+    /// Removes the login; the banner keeps Sign in, and no browser page opens by itself.
+    @objc private func signOut() {
+        model.signOut()
     }
 
     @objc private func toggleLogin() {

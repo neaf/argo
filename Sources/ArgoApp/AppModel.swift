@@ -27,7 +27,25 @@ final class AppModel {
     /// How a row came in: new rows slide in, a conversation already listed updates in place.
     enum Fresh { case arriving, updated }
 
-    @ObservationIgnored let source: ItemSource
+    /// Tips card: after setup (with the step strip), or reopened from the menu.
+    enum Tips { case afterSetup, fromMenu }
+
+    @ObservationIgnored private(set) var source: ItemSource
+
+    /// The setup card's state while setup runs (first open, or Change connection…).
+    private(set) var setup: SetupFlow.Snapshot?
+    @ObservationIgnored private(set) var setupFlow: SetupFlow?
+    private(set) var tips: Tips?
+    /// The result step's Launch at Login box, ticked by default (D-setup-3).
+    var launchAtLoginChoice = true
+    /// The connection's host, for the menu.
+    var connectionHost: String?
+    /// The menu-bar icon's centre, in points from the window's left edge (tips lines aim there).
+    var menuIconX: CGFloat?
+    /// Applies the result step's Launch at Login choice (set by AppDelegate; nil in fake runs).
+    @ObservationIgnored var applyLaunchAtLogin: ((Bool) -> Void)?
+    /// Setup opened from the menu was cancelled: the list goes on as it was.
+    @ObservationIgnored var onSetupCancelled: (() -> Void)?
 
     private(set) var rows: [DisplayRow] = []
     private(set) var status: SourceStatus
@@ -95,10 +113,10 @@ final class AppModel {
     }
     var undoPending: Bool { toast?.canUndo == true }
     /// Nothing waits: only the faint mark at the screen edge.
-    var quiet: Bool { rows.isEmpty && !undoPending && !openedEmpty && statusOK }
+    var quiet: Bool { rows.isEmpty && !undoPending && !openedEmpty && statusOK && setup == nil && tips == nil }
     var showsPill: Bool { collapsed || quiet }
     /// The pill is the faint quiet mark (pinned at its right edge), not the collapsed header.
-    var showsQuietMark: Bool { showsPill && rows.isEmpty && statusOK }
+    var showsQuietMark: Bool { showsPill && rows.isEmpty && statusOK && setup == nil && tips == nil }
     /// A sample portrait instead of a photo file (fake mode only).
     func samplePortrait(_ userId: String) -> Bool {
         (source as? SamplePortraits)?.hasSamplePortrait(userId) ?? false
@@ -179,6 +197,71 @@ final class AppModel {
         Task { await source.signIn() }
     }
 
+    func signOut() {
+        Task { await source.signOut() }
+    }
+
+    // MARK: Setup and tips
+
+    /// Shows the list of another source (after setup or Change connection…).
+    func use(_ newSource: ItemSource) {
+        source.onChange = nil
+        source = newSource
+        loaded = false
+        newSource.onChange = { [weak self] in self?.sourceChanged() }
+        sourceChanged()
+    }
+
+    func beginSetup(_ flow: SetupFlow) {
+        setupFlow = flow
+        setup = flow.snapshot
+        flow.onChange = { [weak self, weak flow] in
+            guard let self, let flow, self.setupFlow === flow else { return }
+            self.setup = flow.snapshot
+        }
+        tips = nil
+        collapsed = false
+    }
+
+    private func endSetup() {
+        setupFlow?.onChange = nil
+        setupFlow = nil
+        setup = nil
+    }
+
+    /// Cancel on the card: back to the address; on the address of Change connection…, back to the list.
+    func setupCancel() {
+        guard let flow = setupFlow else { return }
+        if flow.snapshot.stage == .connect, flow.snapshot.isChange {
+            endSetup()
+            onSetupCancelled?()
+        } else {
+            flow.cancel()
+        }
+    }
+
+    /// Next on the result step: Launch at Login as ticked, then the tips card.
+    func setupNext() {
+        applyLaunchAtLogin?(launchAtLoginChoice)
+        endSetup()
+        tips = .afterSetup
+    }
+
+    func showTips() {
+        guard setup == nil else { return }
+        collapsed = false
+        tips = .fromMenu
+    }
+
+    /// "Show my list".
+    func closeTips() { tips = nil }
+
+    /// While the result step waits for the first look-back.
+    var lookingBack: Bool {
+        if case .ok(let date) = status { return date == .distantPast }
+        return status == .signedOut
+    }
+
     /// Folds the window up into its header bar, which stays in place (no fade: the header is
     /// the part that remains).
     func collapse() {
@@ -222,4 +305,5 @@ final class AppModel {
         self.collapsed = collapsed
     }
     func debugSet(lastCheck date: Date) { lastCheck = date }
+    func debugSet(tips: Tips?) { self.tips = tips }
 }

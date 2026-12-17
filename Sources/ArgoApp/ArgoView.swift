@@ -31,25 +31,42 @@ struct ArgoWindow: View {
     var body: some View {
         VStack(spacing: 0) {
             Header(model: model)
-            if !model.statusOK {
-                Banner(model: model)
-            }
-            if model.rows.isEmpty {
-                EmptyNote(signedOut: model.canSignIn && !model.statusOK)
+            if let setup = model.setup {
+                SetupCard(model: model, setup: setup)
+                StepStrip(step: setup.step)
+            } else if let tips = model.tips {
+                TipsCard(model: model)
+                if tips == .afterSetup { StepStrip(step: 3) }
             } else {
-                ItemList(model: model)
+                list
             }
-            if let toast = model.toast {
-                ToastBar(toast: toast, undo: model.undo)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            Readout(model: model)
         }
         .frame(width: Theme.width)
+        .overlayPreferenceValue(TipAnchors.self) { anchors in
+            if model.tips != nil, model.setup == nil {
+                TipLines(anchors: anchors, iconX: model.menuIconX)
+            }
+        }
         .foregroundStyle(Theme.ink)
         .background(shape.fill(Theme.panel))
         .clipShape(shape)
         .overlay(shape.strokeBorder(Theme.edge, lineWidth: 1))
+    }
+
+    @ViewBuilder private var list: some View {
+        if !model.statusOK {
+            Banner(model: model)
+        }
+        if model.rows.isEmpty {
+            EmptyNote(signedOut: model.canSignIn && !model.statusOK)
+        } else {
+            ItemList(model: model)
+        }
+        if let toast = model.toast {
+            ToastBar(toast: toast, undo: model.undo)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+        Readout(model: model)
     }
 }
 
@@ -139,6 +156,7 @@ private struct Header: View {
                 .frame(width: 18, height: 18)
                 .foregroundStyle(hovering ? Theme.ink : Theme.ink3)
                 .opacity(hovering ? 1 : 0.55)
+                .tipAnchor("dash")  // the tips card's "Click the header" line ends here
         }
         .background(hovering ? Theme.hover : Theme.panel2)
         .contentShape(Rectangle())
