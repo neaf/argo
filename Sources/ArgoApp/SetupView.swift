@@ -2,8 +2,8 @@ import AppKit
 import ArgoCore
 import SwiftUI
 
-/// The setup card inside the floating window (prototype/setup-storyboard.html `.setup`), from the
-/// first open to the result step. One company MCP gateway only (D-setup-7).
+/// The setup card inside the floating window, from the first open to the result step. One MCP
+/// gateway only.
 struct SetupCard: View {
     let model: AppModel
     let setup: SetupFlow.Snapshot
@@ -38,7 +38,7 @@ struct SetupCard: View {
         case .saving, .slack:
             Title("Connecting to Slack")
             Para(Text("Signed in to ") + Text(setup.host).fontWeight(.bold).foregroundColor(Theme.ink) + Text("."))
-            if !LoginStorage.usesFile { KeychainNote() }  // dev builds keep the login in a file: no prompt
+            if LoginStorage.kind == .keychain { KeychainNote() }  // dev builds keep the login in a file: no prompt
             ProgressList(rows: setup.progress)
             Actions { Button("Cancel", action: model.setupCancel).buttonStyle(OutlineButtonStyle()) }
         case .approval:
@@ -197,7 +197,7 @@ private struct AddressField: View {
     }
 }
 
-/// Gateways found in Claude Code's config (D-setup-8): one line each, host first, "Use" fills
+/// Gateways found in Claude Code's config: one line each, host first, "Use" fills
 /// the field and checks the address.
 private struct FoundInClaude: View {
     let urls: [URL]
@@ -332,7 +332,7 @@ private struct Promise: View {
     }
 }
 
-/// `.calm` (R24): one line before macOS's keychain prompt, which Argo cannot word.
+/// `.calm`: one line before macOS's keychain prompt, which Argo cannot word.
 private struct KeychainNote: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -407,7 +407,7 @@ private struct Spinner: View {
     }
 }
 
-/// The result step (D-setup-3): who is signed in, what the 24-hour look-back found, Launch at Login.
+/// The result step: who is signed in, what the 24-hour look-back found, Launch at Login.
 private struct FoundStep: View {
     let model: AppModel
     let setup: SetupFlow.Snapshot

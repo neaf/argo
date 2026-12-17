@@ -70,7 +70,8 @@ import Foundation
     /// The status shows a storage sentence in place of `.ok`.
     private var showingStorage = false
 
-    public convenience init(gateway: Gateway, paths: ArgoPaths) {
+    /// `signedIn`: whether the vault holds a login for this gateway's endpoint.
+    public convenience init(gateway: Gateway, paths: ArgoPaths, signedIn: Bool) {
         let slack = gateway.slack
         let auth = gateway.auth
         // Photos come from public URLs: plain session, no gateway token.
@@ -78,7 +79,7 @@ import Foundation
                                   lookup: { ids in try await slack.avatarURLs(for: ids) },
                                   transport: URLSessionTransport())
         self.init(gateway: gateway, endpoint: gateway.endpoint, fetcher: slack, stateFile: StateFile(url: paths.state),
-                  signedIn: gateway.hasCredentials,
+                  signedIn: signedIn,
                   whoami: { try await slack.whoami() },
                   login: { try await auth.login(openBrowser: Gateway.openInBrowser) },
                   openURL: Gateway.openInBrowser, avatars: avatars, readTeamId: { host in SlackLinks.readTeamId(permalinkHost: host) },
@@ -440,8 +441,9 @@ extension LiveSource {
     /// The signed-in person's Slack name, once Argo has read it.
     public var selfName: String? { state.selfName }
 
-    /// Sign out from the menu: the login leaves the keychain, polling stops, and the browser does
-    /// not open by itself (only Sign in opens it again). The list stays as it was.
+    /// Sign out from the menu: this endpoint's login is deleted (other endpoints' logins stay),
+    /// polling stops, and the browser does not open by itself (only Sign in opens it again). The
+    /// list stays as it was.
     public func signOut() async {
         stop()
         signingIn?.cancel()

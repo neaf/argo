@@ -1,23 +1,19 @@
 import Foundation
 
-/// Wires OAuth, MCP and Slack together for one company MCP gateway. The address comes from the
-/// person's setup (`ConnectionStore`); the code holds none.
+/// Wires OAuth, MCP and Slack together for one MCP gateway endpoint. The address comes from the
+/// person's setup (`ConnectionFile`); the code holds none. The login store is always passed in:
+/// the composition roots own the one `LoginVault`, and tests pass a memory one.
 public struct Gateway: Sendable {
     public let endpoint: URL
+    public let vault: LoginVault
     public let auth: OAuthClient
     public let mcp: MCPClient
     public let slack: SlackClient
-    private let store: CredentialStore
 
-    /// Whether a login is stored (does not check that it still works).
-    public var hasCredentials: Bool { ((try? store.load()) ?? nil) != nil }
-
-    public init(endpoint: URL,
-                store: CredentialStore = LoginStorage.store,
-                transport: HTTPTransport = URLSessionTransport()) {
+    public init(endpoint: URL, vault: LoginVault, transport: HTTPTransport = URLSessionTransport()) {
         self.endpoint = endpoint
-        self.store = store
-        auth = OAuthClient(resource: endpoint, transport: transport, store: store)
+        self.vault = vault
+        auth = OAuthClient(resource: endpoint, transport: transport, vault: vault)
         mcp = MCPClient(endpoint: endpoint, auth: auth, transport: transport)
         slack = SlackClient(tools: mcp)
     }
@@ -86,7 +82,7 @@ extension Gateway {
         guard let (_, response) = try? await transport.send(request) else { return .unreachable }
         let challenge = response.value(forHTTPHeaderField: "WWW-Authenticate") ?? ""
         guard response.statusCode == 401, challenge.lowercased().hasPrefix("bearer") else { return .notMCP }
-        let auth = OAuthClient(resource: url, transport: transport, store: MemoryCredentialStore())
+        let auth = OAuthClient(resource: url, transport: transport, vault: LoginVault(backend: MemoryBackend()))
         guard let meta = await auth.publishedMetadata(), meta.registrationEndpoint != nil else { return .notMCP }
         return .ok(url)
     }

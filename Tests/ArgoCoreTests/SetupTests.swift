@@ -52,21 +52,6 @@ private func portalStub(path: String = "/mcp", tools: [String] = ["portal_list_s
         #expect(GatewayAddress.parse("intranet") == nil)
     }
 
-    @Test func oldLoginBecomesTheSavedGateway() throws {
-        let store = ConnectionStore(url: tempURL("connection.json"))
-        defer { try? FileManager.default.removeItem(at: store.url.deletingLastPathComponent()) }
-        #expect(store.loadOrMigrate { nil } == nil)
-        let migrated = store.loadOrMigrate { sampleCredentials() }
-        #expect(migrated == .companyGateway(URL(string: "https://gw.example/mcp")!))
-        #expect(store.load() == migrated)
-    }
-
-    @Test func unfinishedSetupLoginIsNotMigrated() {
-        var creds = sampleCredentials()
-        creds.resource = URL(string: "https://other.example/mcp")!
-        #expect(ConnectionStore.legacyEndpoint(creds) == nil)
-    }
-
     @Test func checkFindsAnMCPServerAndItsSignIn() async {
         #expect(await Gateway.check(mcpURL, transport: portalStub()) == .ok(mcpURL))
         // A bare host also tries /mcp.
@@ -83,9 +68,8 @@ private func portalStub(path: String = "/mcp", tools: [String] = ["portal_list_s
     }
 
     @Test func confirmSlackReadsToolsAndServers() async throws {
-        func gateway(_ t: StubTransport) -> Gateway {
-            Gateway(endpoint: mcpURL, store: MemoryCredentialStore(sampleCredentials()), transport: t)
-        }
+        let vault = try await memoryVault(sampleCredentials())
+        func gateway(_ t: StubTransport) -> Gateway { Gateway(endpoint: mcpURL, vault: vault, transport: t) }
         #expect(try await gateway(portalStub()).confirmSlack() == .ready)
         #expect(try await gateway(portalStub(tools: ["search"])).confirmSlack() == .noSlack)
         #expect(try await gateway(portalStub(servers: "- Linear MCP (linear-mcp-server): ✓ enabled")).confirmSlack() == .noSlack)
@@ -122,9 +106,16 @@ private func portalStub(path: String = "/mcp", tools: [String] = ["portal_list_s
         for _ in 0..<300 where flow.snapshot.stage != stage { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
+    @Test func opensWithAProblemAlreadyShown() {
+        let flow = SetupFlow(backend: backend(Log()), connections: ConnectionFile(url: tempURL("connection.json")),
+                             problem: .failed("Argo can't read its saved connection."))
+        #expect(flow.snapshot.stage == .connect)
+        #expect(flow.snapshot.problem == .failed("Argo can't read its saved connection."))
+    }
+
     @Test func walksFromAddressToResult() async throws {
         let log = Log()
-        let connections = ConnectionStore(url: tempURL("connection.json"))
+        let connections = ConnectionFile(url: tempURL("connection.json"))
         defer { try? FileManager.default.removeItem(at: connections.url.deletingLastPathComponent()) }
         let flow = SetupFlow(backend: backend(log, slack: .needsApproval(URL(string: "https://slack.example/ok")!)),
                              connections: connections)
@@ -139,13 +130,13 @@ private func portalStub(path: String = "/mcp", tools: [String] = ["portal_list_s
         await waitFor(flow, .found)
         #expect(stages.drop { $0 == .connect } == [.checking, .browser, .saving, .slack, .approval, .found])
         #expect(log.all == ["check", "browser", "saved", "slack", "open slack.example", "answers"])
-        #expect(connected == .companyGateway(mcpURL) && connections.load() == connected)
+        #expect(try connected == .companyGateway(mcpURL) && connections.load() == connected)
         #expect(flow.snapshot.signedInAs == "Ada Quill")
     }
 
-    @Test func failuresKeepTheAddressAndSayWhat() async {
+    @Test func failuresKeepTheAddressAndSayWhat() async throws {
         let log = Log()
-        let connections = ConnectionStore(url: tempURL("connection.json"))
+        let connections = ConnectionFile(url: tempURL("connection.json"))
         let bad = SetupFlow(backend: backend(log, check: .unreachable), connections: connections)
         bad.setAddress("https://typo.example/mcp")
         bad.submit()
@@ -170,7 +161,7 @@ private func portalStub(path: String = "/mcp", tools: [String] = ["portal_list_s
         noSlack.submit()
         await waitFor(noSlack, .noSlack)
         #expect(noSlack.snapshot.stage == .noSlack)
-        #expect(connections.load() == nil)  // nothing saved until Slack answers
+        #expect(try connections.load() == nil)  // nothing saved until Slack answers
     }
 
     @Test func signOutNeverOpensTheBrowserByItself() async throws {

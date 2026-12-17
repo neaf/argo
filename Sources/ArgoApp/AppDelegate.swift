@@ -100,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let args = ProcessInfo.processInfo.arguments
         // Read by `scripts/bundle.sh` to prove the build's login storage; touches nothing.
         if args.contains("--login-storage") {
-            print(LoginStorage.kindName)
+            print(LoginStorage.kind.rawValue)
             exit(0)
         }
         if let i = args.firstIndex(of: "--render-png"), args.indices.contains(i + 1) {
@@ -120,15 +120,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 model = AppModel(source: FakeSource.fromArguments(args)!)
                 model.connectionHost = "mcp-gateway.example.com"
             }
-        } else if let connection = connections.loadOrMigrate(credentials: { try? LoginStorage.store.load() }) {
-            // Set up before (or a login from a build without setup): the list starts at once, and
-            // a login that stopped working opens the sign-in by itself.
-            model = AppModel(source: IdleSource())
-            startList(connection)
         } else {
-            // First open: no sign-in opens by itself until setup has a connection.
             model = AppModel(source: IdleSource())
-            beginSetup(isChange: false)
+            do {
+                if let connection = try connections.load() {
+                    // Set up before: the list starts at once, and a login that stopped working
+                    // opens the sign-in by itself.
+                    startList(connection)
+                } else {
+                    // First open: no sign-in opens by itself until setup has a connection.
+                    beginSetup(isChange: false)
+                }
+            } catch {
+                // The file stays as it is until setup saves a new connection.
+                beginSetup(isChange: false, problem: .failed("Argo can't read its saved connection."))
+            }
         }
         if !isFake {
             model.applyLaunchAtLogin = { [weak self] on in self?.setLaunchAtLogin(on) }
@@ -151,9 +157,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var isFake = false
     private var live: LiveSource?
+    /// Builds the list once the vault said whether a login exists; replaced by a newer start.
+    private var listStart: Task<Void, Never>?
     /// The real data folder; read only on the live paths, never in `--fake` or `--render-png` runs.
     private lazy var paths = ArgoPaths.live()
-    private var connections: ConnectionStore { isFake ? fakeConnections : ConnectionStore(url: paths.connection) }
+    /// The one login vault, shared by the list and setup; built only on the live paths.
+    private lazy var vault = LoginStorage.vault(paths: paths)
+    private var connections: ConnectionFile { isFake ? fakeConnections : ConnectionFile(url: paths.connection) }
     private lazy var fakeConnections = FakeSetup.connections
     private var fakeFound = FakeSetup.found
 
@@ -165,24 +175,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         live?.close()  // the replaced list stops and never writes the state file again
-        let source = LiveSource(gateway: Gateway(endpoint: connection.endpoint), paths: paths)
-        live = source
-        model.use(source)
-        source.start()  // polls with the stored login; signed out it opens the sign-in once by itself
+        live = nil
+        listStart?.cancel()
+        let vault = self.vault, paths = self.paths
+        listStart = Task { [weak self] in
+            // Off the main thread: the vault reads the Keychain or the login file.
+            let signedIn = (try? await vault.load(connection.endpoint)) != nil
+            guard let self, !Task.isCancelled else { return }
+            let source = LiveSource(gateway: Gateway(endpoint: connection.endpoint, vault: vault), paths: paths,
+                                    signedIn: signedIn)
+            self.live = source
+            self.model.use(source)
+            source.start()  // polls with the stored login; signed out it opens the sign-in once by itself
+        }
     }
 
     /// The setup card: at first open, or from Change Connection… (filled in with the address).
-    private func beginSetup(isChange: Bool) {
+    private func beginSetup(isChange: Bool, problem: SetupFlow.Problem? = nil) {
         var address = ""
         if isChange {
-            address = connections.load()?.endpoint.absoluteString ?? ""
-        } else if !isFake, let unfinished = (try? LoginStorage.store.load())?.resource {
-            address = unfinished.absoluteString  // a setup that signed in but did not finish
+            address = (try? connections.load())?.endpoint.absoluteString ?? ""
         }
-        let flow = SetupFlow(backend: isFake ? FakeSetup.backend(found: fakeFound) : .live(), connections: connections,
-                             address: address, isChange: isChange)
+        let flow = SetupFlow(backend: isFake ? FakeSetup.backend(found: fakeFound) : .live(vault: vault),
+                             connections: connections, address: address, isChange: isChange, problem: problem)
         flow.onConnected = { [weak self] connection in self?.startList(connection) }
-        // The new sign-in replaces the keychain login; the old list must not poll with it.
+        if !isChange, !isFake {
+            // A setup that signed in but did not finish left a login and no connection: its
+            // address fills the empty field.
+            let vault = self.vault
+            Task { [weak flow] in
+                guard let endpoint = try? await vault.endpoints().first, let flow,
+                      flow.snapshot.stage == .connect, flow.snapshot.address.isEmpty, flow.snapshot.problem == nil
+                else { return }
+                flow.setAddress(endpoint.absoluteString)
+            }
+        }
+        // The list pauses while setup runs; Cancel starts it again.
         if isChange { live?.stop() }
         model.beginSetup(flow)
         if panel != nil, !panel.isVisible { panel.orderFrontRegardless() }

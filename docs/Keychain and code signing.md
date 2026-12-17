@@ -1,10 +1,38 @@
 # Keychain and code signing
 
-Argo keeps its gateway login (OAuth tokens) either in the macOS Keychain or, in development builds, in a private file. Which one is fixed when the binary is built. This doc says why, and how signing decides whether the Keychain asks the person for access.
+Argo keeps its gateway logins (OAuth tokens) either in the macOS Keychain or, in development builds, in a private file. Which one is fixed when the binary is built. This doc says how the logins are stored, why there are two places, and how signing decides whether the Keychain asks the person for access.
+
+## Stored logins
+
+Argo holds one login per gateway endpoint, in one blob. Code: `Sources/ArgoCore/Login/LoginVault.swift` `LoginVault`; `Sources/ArgoCore/Login/Credentials.swift` `Credentials`.
+
+```json
+{"logins":{"https:\/\/gateway.example\/mcp":{"accessToken":"…","clientId":"…","expiresAt":787708800,"redirectURI":"http:\/\/127.0.0.1:53682\/callback","refreshToken":"…","resource":"https:\/\/gateway.example\/mcp","tokenEndpoint":"https:\/\/gateway.example\/token"}},"version":1}
+```
+
+| Key | Meaning |
+|---|---|
+| `version` | `1` |
+| `logins` | MCP endpoint (the full URL as a string) → login |
+| login `clientId`, `redirectURI` | the client registered at sign-in and its loopback redirect |
+| login `tokenEndpoint` | where refreshes go |
+| login `accessToken`, `refreshToken` | the tokens; `refreshToken` may be absent |
+| login `expiresAt` | `JSONEncoder`'s default date form: seconds since 1 January 2001, not since 1970 as in `state.json` |
+| login `resource` | the MCP endpoint the login was issued for, the same as its key |
+
+A login is used only for the endpoint it is stored under: the token for one gateway is never sent to another, and a sign-in at a new gateway leaves the other logins as they are. Signing out deletes only that endpoint's login; when no login is left the Keychain item or the file is deleted. A sign-out while a refresh or a sign-in runs wins: Argo counts the deletes per endpoint and drops a save that started before the last one. Tested in `Tests/ArgoCoreTests/LoginTests.swift` and `Tests/ArgoCoreTests/GatewayTests.swift`.
+
+| Stored blob | What Argo does |
+|---|---|
+| the shape above | reads it |
+| a single login with `resource` (what earlier builds stored) | reads it as one entry keyed by its `resource`; the next save writes the shape above |
+| a single login without `resource` (from builds before guided setup) | not used: nothing says which gateway it is for; setup runs |
+| `version` 2 or higher | left as it is; reading fails and Argo saves no login over it |
+| anything else | reading fails; the next sign-in replaces it |
 
 ## The Keychain item
 
-Code: `Sources/ArgoCore/Gateway/CredentialStore.swift` `KeychainCredentialStore`.
+Code: `Sources/ArgoCore/Login/KeychainBackend.swift` `KeychainBackend`, the only code that calls `SecItem*`.
 
 | Attribute | Value |
 |---|---|
@@ -13,11 +41,11 @@ Code: `Sources/ArgoCore/Gateway/CredentialStore.swift` `KeychainCredentialStore`
 | Account | `default` |
 | Label | `Argo — Slack sign-in` |
 | Description (kind) | `Slack / MCP gateway login` |
-| Data | the login as JSON: `clientId`, `redirectURI`, `tokenEndpoint`, `accessToken`, `refreshToken`, `expiresAt`, `resource` |
-| Accessibility | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, set when the item is added; an update changes only the attributes it passes, so it leaves the stored value as it is |
+| Data | the stored logins (previous section) |
+| Accessibility | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, passed when the item is added and on every update, so an item an older build added without it gets it on the next save. That `SecItemUpdate` changes accessibility on a login-keychain item is `unverified` (check: in a Keychain build, save once, then read the item's `kSecAttrAccessible` with `SecItemCopyMatching` and `kSecReturnAttributes`) |
 | Keychain | the legacy file-based login keychain: Argo does not pass `kSecUseDataProtectionKeychain` |
 
-The item, like the file below, holds one login, whatever the gateway; `resource` records which MCP address it belongs to. Argo reads the item only in builds that store the login in the Keychain. It never reads other apps' items, such as Claude Code's own login.
+One item holds the logins of every gateway. Argo reads the item only in builds that store the login in the Keychain. It never reads other apps' items, such as Claude Code's own login.
 
 ## Access prompts and signing identity
 
@@ -42,17 +70,17 @@ The local certificate is self-signed and untrusted. `security find-identity -p c
 
 ## The private login file
 
-Development builds keep the login in `~/Library/Application Support/Argo/dev-login.json` and never read the Keychain: that read alone would prompt. Code: `Sources/ArgoCore/Gateway/CredentialStore.swift` `FileCredentialStore`.
+Development builds keep the logins in `~/Library/Application Support/Argo/dev-login.json` and never read the Keychain: that read alone would prompt. Code: `Sources/ArgoCore/Login/FileBackend.swift` `FileBackend`.
 
 | Fact | Value |
 |---|---|
 | Folder | `~/Library/Application Support/Argo/`, mode 0700, set again on every write |
 | File | mode 0600 from creation: a temporary file `.dev-login.json.<uuid>` is created 0600 with the data, then renamed over the old file |
-| Content | the same JSON as the Keychain item: one login, `expiresAt` in `JSONEncoder`'s default date form (seconds since 1 January 2001, not since 1970 as in `state.json`); pinned by `Tests/ArgoCoreTests/FormatTests.swift` |
+| Content | the same blob as the Keychain item ("Stored logins"); a file earlier builds wrote with one login reads as one entry, pinned by `Tests/ArgoCoreTests/FormatTests.swift` |
 
 ## Choosing the storage at build time
 
-The compile flag `ARGO_DEV_LOGIN_FILE` selects the file; without it the build uses the Keychain. `Package.swift` alone sets the flag, from the environment variable `ARGO_LOGIN_STORAGE`. Code: `Package.swift` `loginFile`; `Sources/ArgoCore/Gateway/CredentialStore.swift` `LoginStorage`.
+The compile flag `ARGO_DEV_LOGIN_FILE` selects the file; without it the build uses the Keychain. `Package.swift` alone sets the flag, from the environment variable `ARGO_LOGIN_STORAGE`. Code: `Package.swift` `loginFile`; `Sources/ArgoCore/Login/LoginVault.swift` `LoginStorage`, which builds a `KeychainBackend` only in Keychain builds.
 
 | Build | `ARGO_LOGIN_STORAGE` | Storage |
 |---|---|---|

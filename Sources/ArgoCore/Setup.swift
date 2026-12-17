@@ -4,7 +4,7 @@ import Foundation
 /// `--fake setup` and tests.
 public struct SetupBackend: Sendable {
     public var check: @Sendable (URL) async -> AddressCheck
-    /// The browser sign-in for an endpoint; calls `beforeSave` right before the keychain write.
+    /// The browser sign-in for an endpoint; calls `beforeSave` right before the login is written.
     public var signIn: @Sendable (_ endpoint: URL, _ beforeSave: @escaping @Sendable () async -> Void) async throws -> Void
     public var confirmSlack: @Sendable (URL) async throws -> SlackAccess
     /// While Slack's approval page is open: whether Slack answers yet.
@@ -12,7 +12,7 @@ public struct SetupBackend: Sendable {
     /// The signed-in person's display name.
     public var whoami: @Sendable (URL) async throws -> String
     public var openURL: @Sendable (URL) -> Void
-    /// Gateway addresses found on this Mac (Claude Code's config, D-setup-8), offered on the address step.
+    /// Gateway addresses found on this Mac (Claude Code's config), offered on the address step.
     public var suggestions: @Sendable () async -> [URL]
 
     public init(check: @escaping @Sendable (URL) async -> AddressCheck,
@@ -32,8 +32,9 @@ public struct SetupBackend: Sendable {
     }
 
     /// The real gateway, one `Gateway` per endpoint so the MCP session carries across steps.
-    public static func live(store: CredentialStore = LoginStorage.store) -> SetupBackend {
-        let gateways = GatewayCache(store: store)
+    /// Each endpoint's login goes to its own entry in `vault`.
+    public static func live(vault: LoginVault) -> SetupBackend {
+        let gateways = GatewayCache(vault: vault)
         return SetupBackend(
             check: { await Gateway.check($0) },
             signIn: { endpoint, beforeSave in
@@ -49,20 +50,20 @@ public struct SetupBackend: Sendable {
 
 private final class GatewayCache: @unchecked Sendable {
     private let lock = NSLock()
-    private let store: CredentialStore
+    private let vault: LoginVault
     private var gateways: [URL: Gateway] = [:]
-    init(store: CredentialStore) { self.store = store }
+    init(vault: LoginVault) { self.vault = vault }
     subscript(endpoint: URL) -> Gateway {
         lock.withLock {
             if let g = gateways[endpoint] { return g }
-            let g = Gateway(endpoint: endpoint, store: store)
+            let g = Gateway(endpoint: endpoint, vault: vault)
             gateways[endpoint] = g
             return g
         }
     }
 }
 
-/// The guided first open (R21, D-setup-1…7): address, check, browser sign-in, keychain line,
+/// The guided first open: address, check, browser sign-in, keychain line,
 /// Slack check, then the result. The window draws `snapshot`; nothing here touches AppKit.
 @MainActor public final class SetupFlow {
     public enum Stage: Equatable, Sendable {
@@ -71,7 +72,7 @@ private final class GatewayCache: @unchecked Sendable {
         case checking
         /// Waiting for the gateway sign-in in the browser.
         case browser
-        /// Signed in; the keychain line shows before the first write (R24).
+        /// Signed in; the keychain line shows before the first write.
         case saving
         /// Reading the gateway's tools, switching Slack on.
         case slack
@@ -102,7 +103,7 @@ private final class GatewayCache: @unchecked Sendable {
         public var signedInAs: String?
         /// Opened from the menu's Change connection…: Cancel goes back to the list.
         public var isChange = false
-        /// Addresses found in Claude Code's config, at most 3 (D-setup-8).
+        /// Addresses found in Claude Code's config, at most 3.
         public var found: [URL] = []
 
         public init(stage: Stage = .connect, address: String = "", problem: Problem? = nil, host: String = "",
@@ -128,7 +129,7 @@ private final class GatewayCache: @unchecked Sendable {
             case .checking:
                 return [(.now, "Checking the address"), (.todo, "Sign in in your browser"), (.todo, "Look back 24 hours")]
             // Only what the person sees or does: saving the login and switching Slack on happen
-            // without them, so they fold into "Connect to Slack" (user, 2026-12-17).
+            // without them, so they fold into "Connect to Slack".
             case .browser:
                 return [(.done, "Address checked"), (.now, "Sign in in your browser"),
                         (.todo, "Connect to Slack"), (.todo, "Look back 24 hours")]
@@ -162,22 +163,23 @@ private final class GatewayCache: @unchecked Sendable {
     public var onConnected: ((Connection) -> Void)?
 
     /// How long the keychain line stays up before the write, so it is read before macOS asks.
-    public var keychainPause: Duration = LoginStorage.usesFile ? .zero : .milliseconds(1200)
+    public var keychainPause: Duration = LoginStorage.kind == .file ? .zero : .milliseconds(1200)
     /// How long Argo waits for Slack's approval page, and how often it looks.
     public var approvalTimeout: Duration = .seconds(300)
     public var approvalInterval: Duration = .seconds(4)
 
     private let backend: SetupBackend
-    private let connections: ConnectionStore
+    private let connections: ConnectionFile
     private var endpoint: URL?
     private var approvalURL: URL?
     private var task: Task<Void, Never>?
 
-    public init(backend: SetupBackend, connections: ConnectionStore,
-                address: String = "", isChange: Bool = false) {
+    /// `problem` opens the card with a failure already shown (a saved connection Argo can't read).
+    public init(backend: SetupBackend, connections: ConnectionFile,
+                address: String = "", isChange: Bool = false, problem: Problem? = nil) {
         self.backend = backend
         self.connections = connections
-        self.snapshot = Snapshot(address: address, isChange: isChange)
+        self.snapshot = Snapshot(address: address, problem: problem, isChange: isChange)
         Task { [weak self] in
             let found = await backend.suggestions()
             guard let self, !found.isEmpty else { return }

@@ -42,23 +42,28 @@ struct TokenResponse: Decodable {
     }
 }
 
-/// OAuth 2.1 against the gateway: discovery, dynamic client registration, PKCE S256 with a
-/// loopback redirect, and refresh. Tokens live only in the `CredentialStore`.
+/// OAuth 2.1 against one gateway endpoint (docs/MCP gateway.md "OAuth sign-in"): discovery,
+/// dynamic client registration, PKCE S256 with a loopback redirect, and refresh. It reads and
+/// writes only its own endpoint's login in the `LoginVault`.
 public actor OAuthClient {
+    /// Discovery, registration and token requests give up after this long.
+    public static let requestTimeout: TimeInterval = 30
+    /// How long the browser sign-in may take.
+    public static let signInTimeout: TimeInterval = 300
+
     public let resource: URL
     private let transport: HTTPTransport
-    private let store: CredentialStore
+    private let vault: LoginVault
     private var refreshTask: Task<Credentials, Error>?
 
-    public init(resource: URL, transport: HTTPTransport = URLSessionTransport(), store: CredentialStore) {
+    public init(resource: URL, transport: HTTPTransport = URLSessionTransport(), vault: LoginVault) {
         self.resource = resource
         self.transport = transport
-        self.store = store
+        self.vault = vault
     }
 
-    public var isSignedIn: Bool { (try? store.load()) != nil }
-
-    public func signOut() throws { try store.delete() }
+    /// Deletes this endpoint's login. A refresh still running does not bring it back.
+    public func signOut() async throws { try await vault.delete(resource) }
 
     // MARK: Discovery
 
@@ -81,7 +86,7 @@ public actor OAuthClient {
     private func issuer() async -> URL {
         let origin = Self.origin(of: resource)
         let prmURL = origin.appendingPathComponent(".well-known/oauth-protected-resource" + resource.path)
-        if case let (data, response)? = try? await transport.send(URLRequest(url: prmURL)), response.statusCode == 200,
+        if case let (data, response)? = try? await transport.send(Self.get(prmURL)), response.statusCode == 200,
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let first = (json["authorization_servers"] as? [String])?.first, let url = URL(string: first) {
             return url
@@ -92,11 +97,15 @@ public actor OAuthClient {
     private func metadata(issuer: URL) async -> AuthServerMetadata? {
         let asURL = Self.origin(of: issuer).appendingPathComponent(
             ".well-known/oauth-authorization-server" + (issuer.path == "/" ? "" : issuer.path))
-        if case let (data, response)? = try? await transport.send(URLRequest(url: asURL)), response.statusCode == 200,
+        if case let (data, response)? = try? await transport.send(Self.get(asURL)), response.statusCode == 200,
            let meta = try? JSONDecoder().decode(AuthServerMetadata.self, from: data) {
             return meta
         }
         return nil
+    }
+
+    private static func get(_ url: URL) -> URLRequest {
+        URLRequest(url: url, timeoutInterval: requestTimeout)
     }
 
     static func origin(of url: URL) -> URL {
@@ -110,34 +119,37 @@ public actor OAuthClient {
 
     // MARK: Login
 
-    /// Full browser login. `openBrowser` is called with the authorize URL; `beforeSave` runs once
-    /// the gateway answered, right before the first keychain write (setup explains the prompt).
+    /// Full browser login. `openBrowser` gets the authorize URL; `beforeSave` runs once the
+    /// gateway issued the tokens, right before the first write (setup explains the Keychain
+    /// prompt there). Cancelling at any step, `beforeSave` included, writes nothing; so does a
+    /// `signOut()` while it runs.
     @discardableResult
     public func login(openBrowser: @Sendable (URL) -> Void,
-                      beforeSave: @Sendable () async -> Void = {}) async throws -> Credentials {
+                      beforeSave: @Sendable () async -> Void = {},
+                      timeout: TimeInterval = OAuthClient.signInTimeout) async throws -> Credentials {
+        let generation = await vault.generation(resource)
         let meta = try await discover()
-        let server = LoopbackServer()
-        let port = try await server.start()
+        let state = randomToken(bytes: 16)
+        let server = LoopbackServer(state: state)
         defer { server.stop() }
+        let port = try await server.start()
         let redirectURI = "http://127.0.0.1:\(port)/callback"
         let clientId = try await register(meta: meta, redirectURI: redirectURI)
         let pkce = PKCE.random()
-        let state = randomToken(bytes: 16)
-        let url = authorizeURL(meta: meta, clientId: clientId, redirectURI: redirectURI, pkce: pkce, state: state)
-        openBrowser(url)
-        let query = try await server.waitForCallback()
-        if let error = query["error"] {
-            throw GatewayError.oauth("authorization denied: \(error) \(query["error_description"] ?? "")")
+        try Task.checkCancellation()
+        openBrowser(authorizeURL(meta: meta, clientId: clientId, redirectURI: redirectURI, pkce: pkce, state: state))
+        switch try await server.waitForCallback(timeout: timeout) {
+        case .error(let error, let description):
+            throw GatewayError.oauth("authorization denied: \(error) \(description ?? "")")
+        case .code(let code):
+            return try await exchange(code: code, meta: meta, clientId: clientId, redirectURI: redirectURI,
+                                      pkce: pkce, generation: generation, beforeSave: beforeSave)
         }
-        guard query["state"] == state else { throw GatewayError.oauth("state mismatch") }
-        guard let code = query["code"], !code.isEmpty else { throw GatewayError.oauth("no code in redirect") }
-        return try await exchange(code: code, meta: meta, clientId: clientId, redirectURI: redirectURI, pkce: pkce,
-                                  beforeSave: beforeSave)
     }
 
     func register(meta: AuthServerMetadata, redirectURI: String) async throws -> String {
         guard let endpoint = meta.registrationEndpoint else { throw GatewayError.oauth("no registration endpoint") }
-        var request = URLRequest(url: endpoint)
+        var request = URLRequest(url: endpoint, timeoutInterval: Self.requestTimeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
@@ -170,8 +182,8 @@ public actor OAuthClient {
         return comps.url!
     }
 
-    func exchange(code: String, meta: AuthServerMetadata, clientId: String, redirectURI: String, pkce: PKCE,
-                  beforeSave: @Sendable () async -> Void = {}) async throws -> Credentials {
+    private func exchange(code: String, meta: AuthServerMetadata, clientId: String, redirectURI: String, pkce: PKCE,
+                          generation: Int, beforeSave: @Sendable () async -> Void) async throws -> Credentials {
         let token = try await tokenRequest(meta.tokenEndpoint, [
             ("grant_type", "authorization_code"), ("code", code), ("redirect_uri", redirectURI),
             ("client_id", clientId), ("code_verifier", pkce.verifier), ("resource", resource.absoluteString),
@@ -181,12 +193,15 @@ public actor OAuthClient {
                                 expiresAt: token.expiresIn.map { Date().addingTimeInterval($0) },
                                 resource: resource)
         await beforeSave()
-        try store.save(creds)
+        try Task.checkCancellation()
+        guard try await vault.save(creds, ifGeneration: generation) else { throw CancellationError() }
         return creds
     }
 
+    /// Only the OAuth answers `invalid_grant` and `invalid_client` mean the login is gone; any
+    /// other failure, a bare HTTP 401 included, is transient (docs/MCP gateway.md "OAuth sign-in").
     private func tokenRequest(_ endpoint: URL, _ fields: [(String, String)]) async throws -> TokenResponse {
-        var request = URLRequest(url: endpoint)
+        var request = URLRequest(url: endpoint, timeoutInterval: Self.requestTimeout)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -194,11 +209,9 @@ public actor OAuthClient {
         let (data, response) = try await transport.send(request)
         guard response.statusCode == 200 else {
             let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            let error = json?["error"] as? String ?? "HTTP \(response.statusCode)"
-            if error == "invalid_grant" || error == "invalid_client" || response.statusCode == 401 {
-                throw GatewayError.signedOut
-            }
-            throw GatewayError.oauth("token request failed: \(error)")
+            let error = json?["error"] as? String
+            if error == "invalid_grant" || error == "invalid_client" { throw GatewayError.signedOut }
+            throw GatewayError.oauth("token request failed: \(error ?? "HTTP \(response.statusCode)")")
         }
         do { return try JSONDecoder().decode(TokenResponse.self, from: data) } catch {
             throw GatewayError.oauth("unreadable token response")
@@ -207,9 +220,10 @@ public actor OAuthClient {
 
     // MARK: Tokens
 
-    /// A usable access token, refreshing first if it expires within a minute.
+    /// A usable access token for this endpoint, refreshing first if it expires within a minute.
+    /// No login for this endpoint means signed out, whatever other endpoints hold.
     public func accessToken() async throws -> String {
-        guard let creds = try store.load() else { throw GatewayError.signedOut }
+        guard let creds = try await vault.load(resource) else { throw GatewayError.signedOut }
         if let expiresAt = creds.expiresAt, expiresAt.timeIntervalSinceNow < 60, creds.refreshToken != nil {
             return try await refresh().accessToken
         }
@@ -227,8 +241,10 @@ public actor OAuthClient {
     }
 
     private func performRefresh() async throws -> Credentials {
-        guard var creds = try store.load() else { throw GatewayError.signedOut }
-        guard let refreshToken = creds.refreshToken else { throw GatewayError.signedOut }
+        let generation = await vault.generation(resource)
+        guard var creds = try await vault.load(resource), let refreshToken = creds.refreshToken else {
+            throw GatewayError.signedOut
+        }
         let token: TokenResponse
         do {
             token = try await tokenRequest(creds.tokenEndpoint, [
@@ -236,13 +252,15 @@ public actor OAuthClient {
                 ("client_id", creds.clientId), ("resource", resource.absoluteString),
             ])
         } catch GatewayError.signedOut {
-            try? store.delete()
+            // Only the login this refresh used; a sign-in that finished meanwhile stays.
+            if (try? await vault.load(resource))?.refreshToken == refreshToken { try? await vault.delete(resource) }
             throw GatewayError.signedOut
         }
         creds.accessToken = token.accessToken
         creds.refreshToken = token.refreshToken ?? refreshToken
         creds.expiresAt = token.expiresIn.map { Date().addingTimeInterval($0) }
-        try store.save(creds)
+        // Signed out while the request ran: the sign-out wins.
+        guard try await vault.save(creds, ifGeneration: generation) else { throw GatewayError.signedOut }
         return creds
     }
 }

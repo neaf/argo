@@ -58,13 +58,13 @@ Setup checks a typed address before it opens a browser. Code: `Sources/ArgoCore/
 | 2 | `GET <origin>/.well-known/oauth-protected-resource<MCP path>` | JSON with `authorization_servers: [<issuer>]` |
 | 3 | `GET <issuer origin>/.well-known/oauth-authorization-server<issuer path>` (RFC 8414) | JSON with `authorization_endpoint`, `token_endpoint`, `registration_endpoint` |
 
-Source: live capture of step 1 (private notes); steps 2 and 3 from `Sources/ArgoCore/Gateway/OAuth.swift` `OAuthClient.issuer`, `OAuthClient.metadata` and stub tests in `Tests/ArgoCoreTests/GatewayTests.swift`.
+Source: live capture of step 1 (private notes); steps 2 and 3 from `Sources/ArgoCore/Gateway/OAuthClient.swift` `OAuthClient.issuer`, `OAuthClient.metadata` and stub tests in `Tests/ArgoCoreTests/GatewayTests.swift`.
 
 Argo checks only that the challenge starts with `Bearer`; it builds the protected-resource URL itself and does not read `resource_metadata`. There is no OpenID Connect discovery fallback. A bare host (no path) is also tried at `<origin>/mcp`, the usual MCP path. A host that answers but fails a step is "not an MCP gateway"; no answer at all is "unreachable". Address check requests time out after 10 s.
 
 ## OAuth sign-in
 
-The gateway is its own authorization server. Source: its published metadata (live capture, private notes); code `Sources/ArgoCore/Gateway/OAuth.swift` `OAuthClient`.
+The gateway is its own authorization server. Source: its published metadata (live capture, private notes); code `Sources/ArgoCore/Gateway/OAuthClient.swift` `OAuthClient`.
 
 | Item | Value |
 |---|---|
@@ -85,11 +85,31 @@ Not settled by a recorded capture, each `unverified`:
 - That the gateway accepts and honours `resource`, and the access and refresh token lifetimes (check: `argo-probe login`, then read the token response's `expires_in` and the next refresh).
 - That every loopback port is accepted (check: two logins and the registered `redirect_uris`); logins through random ports work in daily use.
 
-A token request answering `invalid_grant`, `invalid_client` or HTTP 401 means the login is gone: Argo signs out. Code: `OAuthClient.tokenRequest`.
+Requests for discovery, registration and tokens time out after 30 s (`OAuthClient.requestTimeout`). The browser wait times out after 300 s (`OAuthClient.signInTimeout`). A cancel at any step ends the sign-in at once and writes no login, also when it lands while setup shows its Keychain line, after the tokens arrived. Tested with stubs in `Tests/ArgoCoreTests/GatewayTests.swift`.
+
+### Signed out or not
+
+| Token endpoint answers | Argo does |
+|---|---|
+| `200` with `access_token` | stores the new tokens; a missing `refresh_token` keeps the old one |
+| an OAuth error body with `invalid_grant` or `invalid_client` | the login is gone: deletes this endpoint's login and shows signed out |
+| any other failure, a bare HTTP 401 included | transient: the login stays and the next poll tries again |
+
+`invalid_grant` (the grant or refresh token is invalid, expired or revoked) and `invalid_client` are the token endpoint's error codes in [RFC 6749 section 5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2). A bare 401 can come from a proxy or an outage in front of the gateway, so it says nothing about the refresh token. Code: `OAuthClient.tokenRequest`, `OAuthClient.performRefresh`.
+
+Concurrent refreshes share one request. A sign-out while a refresh runs wins: the refresh finds its endpoint deleted and stores nothing ([Keychain and code signing](Keychain%20and%20code%20signing.md) "Stored logins").
 
 ### Loopback redirect
 
-Argo listens on `127.0.0.1`, port chosen by the system, with Network.framework's `NWListener`. A request on `/callback` gets a 200 page ("Argo is signed in."); any other path gets 404. The browser opens through `/usr/bin/open <url>`, so the core library needs no AppKit. The wait times out after 300 s. Code: `Sources/ArgoCore/Gateway/LoopbackServer.swift` `LoopbackServer`; `Sources/ArgoCore/Gateway/Gateway.swift` `Gateway.openInBrowser`; tested with a real listener in `Tests/ArgoCoreTests/GatewayTests.swift`.
+Argo listens on `127.0.0.1`, port chosen by the system, with Network.framework's `NWListener`. The browser opens through `/usr/bin/open <url>`, so the core library needs no AppKit. Code: `Sources/ArgoCore/Gateway/LoopbackServer.swift` `LoopbackServer`; `Sources/ArgoCore/Gateway/Gateway.swift` `Gateway.openInBrowser`; tested with a real listener in `Tests/ArgoCoreTests/GatewayTests.swift`.
+
+| Request | Answer | The wait |
+|---|---|---|
+| `/callback` with the sign-in's `state` and a non-empty `code` | 200, "Argo is signed in." | ends: Argo exchanges the code |
+| `/callback` with the sign-in's `state` and an `error` | 200, "Argo is not signed in." and a line to try again in Argo | ends: the sign-in fails |
+| anything else: another path, no or another `state`, neither `code` nor `error`, or any request after the one that ended the wait | 404 | goes on |
+
+A stray local request or a browser prefetch therefore cannot end the sign-in. The listener start ends on every listener state (ready, failed, waiting, cancelled), and a cancel that lands before the wait begins still ends it.
 
 ## MCP transport
 

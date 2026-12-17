@@ -29,10 +29,14 @@ func fail(_ message: String) -> Never {
 var args = Array(CommandLine.arguments.dropFirst())
 // Read by `scripts/bundle.sh` before anything else, so it reads no saved file.
 if args.contains("--login-storage") {
-    print(LoginStorage.kindName)
+    print(LoginStorage.kind.rawValue)
     exit(0)
 }
-var endpoint = ConnectionStore(url: ArgoPaths.live().connection).load()?.endpoint
+let paths = ArgoPaths.live()
+var endpoint: URL?
+do { endpoint = try ConnectionFile(url: paths.connection).load()?.endpoint } catch {
+    if !args.contains("--gateway") { fail("\(error); pass --gateway <address>") }
+}
 if let i = args.firstIndex(of: "--gateway") {
     guard i + 1 < args.count, let url = GatewayAddress.parse(args[i + 1]) else { fail("--gateway needs an address") }
     endpoint = url
@@ -41,7 +45,9 @@ if let i = args.firstIndex(of: "--gateway") {
 guard let command = args.first else { fail(usage) }
 guard let endpoint else { fail("no gateway set up: open Argo once, or pass --gateway <address>") }
 let verbose = args.contains("-v")
-let gateway = Gateway(endpoint: endpoint)
+// The same vault as the app: a login here is stored under its own endpoint, so it never replaces
+// the app's login for another gateway.
+let gateway = Gateway(endpoint: endpoint, vault: LoginStorage.vault(paths: paths))
 
 do {
     switch command {
@@ -51,11 +57,12 @@ do {
             print("If no browser opened, visit: \(url.absoluteString)")
             Gateway.openInBrowser(url)
         }
-        print(LoginStorage.usesFile ? "signed in (login saved to the dev login file)" : "signed in (credentials saved to Keychain service dev.argo.gateway)")
+        let place = LoginStorage.kind == .file ? "the dev login file" : "Keychain service dev.argo.gateway"
+        print("signed in to \(endpoint.host ?? endpoint.absoluteString) (login saved to \(place))")
 
     case "logout":
         try await gateway.auth.signOut()
-        print("signed out")
+        print("signed out of \(endpoint.host ?? endpoint.absoluteString); other gateways' logins stay")
 
     case "whoami":
         let me = try await gateway.slack.whoami()

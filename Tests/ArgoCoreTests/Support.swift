@@ -127,10 +127,52 @@ func formBody(_ request: URLRequest) -> [String: String] {
     return out
 }
 
-func sampleCredentials(access: String = "access-1", refresh: String? = "refresh-1", expiresAt: Date? = nil) -> Credentials {
+func sampleCredentials(access: String = "access-1", refresh: String? = "refresh-1", expiresAt: Date? = nil,
+                       resource: URL = testEndpoint) -> Credentials {
     Credentials(clientId: "client-1", redirectURI: "http://127.0.0.1:1/callback",
-                tokenEndpoint: URL(string: "https://gw.example/token")!, accessToken: access,
-                refreshToken: refresh, expiresAt: expiresAt)
+                tokenEndpoint: URL(string: "https://\(resource.host!)/token")!, accessToken: access,
+                refreshToken: refresh, expiresAt: expiresAt, resource: resource)
+}
+
+/// A vault in memory holding `logins`.
+func memoryVault(_ logins: Credentials...) async throws -> LoginVault {
+    let vault = LoginVault(backend: MemoryBackend())
+    for login in logins { try await vault.save(login) }
+    return vault
+}
+
+/// HTTP stub whose handler may wait (a slow token endpoint); records requests.
+final class AsyncStubTransport: HTTPTransport, @unchecked Sendable {
+    typealias Reply = StubTransport.Reply
+    private let lock = NSLock()
+    private let handler: @Sendable (URLRequest) async -> Reply
+    private var requests: [URLRequest] = []
+
+    init(_ handler: @escaping @Sendable (URLRequest) async -> Reply) { self.handler = handler }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        lock.withLock { requests.append(request) }
+        let reply = await handler(request)
+        return (reply.body, HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1",
+                                            headerFields: reply.headers)!)
+    }
+
+    var recorded: [URLRequest] { lock.withLock { requests } }
+}
+
+/// A one-shot signal between a test and a stub: `wait()` returns once `open()` ran.
+actor Gate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters = []
+    }
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
 }
 
 /// Tool stub for SlackClient: answers by tool name, records the code-mode scripts.

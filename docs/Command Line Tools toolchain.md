@@ -54,7 +54,7 @@ All run from the repository root and write only under `build/` and `.build/`.
 
 | Command | What it does | Prints |
 |---|---|---|
-| `scripts/check.sh` | refuses tests that name the real login, data folder or browser (`LoginStorage`, `KeychainCredentialStore(`, `Store()` or `ConnectionStore()` without a URL, `defaultURL`, `defaultDirectory`, `Gateway.openInBrowser`, `ArgoPaths.live`); then debug build and `swift test`; logs in `.build/check-build.log`, `.build/check-test.log` | one `PASS` or `FAIL` line, then the offending lines or failing tests |
+| `scripts/check.sh` | refuses tests that name the real login, data folder or browser (`LoginStorage`, `KeychainBackend(`, `Store()` or `ConnectionFile()` without a URL, `defaultURL`, `defaultDirectory`, `Gateway.openInBrowser`, `ArgoPaths.live`); then debug build and `swift test`; logs in `.build/check-build.log`, `.build/check-test.log` | one `PASS` or `FAIL` line, then the offending lines or failing tests |
 | `scripts/bundle.sh [--shared] [-v]` | release build, proves each binary's login storage with `--login-storage`, assembles and signs the app next to `build/Argo.app` and replaces it only once signed, signs `argo-probe` | the storage line and the app path |
 | `scripts/bundle.sh --out <dir>` | the same build in `<dir>/.build`, app at `<dir>/Argo.app`, signed ad hoc; `build/`, `.build/release` and the probes stay as they are | as above |
 | `scripts/render-check.sh [--update]` | `bundle.sh --out .build/verify`, then `Argo --render-png .build/render`, then compares each PNG's name and pixel size with `Tests/render-sizes.txt`; `--update` rewrites that file | `render OK <n> states` or the differing lines |

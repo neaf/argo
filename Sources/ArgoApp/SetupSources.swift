@@ -51,8 +51,8 @@ enum FakeSetup {
     }
 
     /// A connection file that lives only for this run.
-    static var connections: ConnectionStore {
-        ConnectionStore(url: FileManager.default.temporaryDirectory
+    static var connections: ConnectionFile {
+        ConnectionFile(url: FileManager.default.temporaryDirectory
             .appendingPathComponent("argo-fake-\(ProcessInfo.processInfo.processIdentifier)/connection.json"))
     }
 

@@ -84,7 +84,7 @@ private let mcpJSON = """
             check: { checked.add($0.absoluteString); return .unreachable },
             signIn: { _, _ in }, confirmSlack: { _ in .noSlack }, slackAnswers: { _ in false },
             whoami: { _ in "" }, openURL: { _ in }, suggestions: { found })
-        let flow = SetupFlow(backend: backend, connections: ConnectionStore(url: FileManager.default.temporaryDirectory
+        let flow = SetupFlow(backend: backend, connections: ConnectionFile(url: FileManager.default.temporaryDirectory
             .appendingPathComponent("argo-test-\(UUID().uuidString)/connection.json")))
         for _ in 0..<100 where flow.snapshot.found.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         #expect(flow.snapshot.suggestions == found)

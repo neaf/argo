@@ -54,25 +54,39 @@ import Testing
         try fixture.write(to: url)
         let gateway = Connection.companyGateway(URL(string: "https://mcp-gateway.northwind.example/mcp")!)
 
-        #expect(ConnectionStore(url: url).load() == gateway)
+        #expect(try ConnectionFile(url: url).load() == gateway)
 
         let written = dir.file("written/connection.json")
-        try ConnectionStore(url: written).save(gateway)
+        try ConnectionFile(url: written).save(gateway)
         let object = try JSONSerialization.jsonObject(with: Data(contentsOf: written)) as? NSDictionary
         #expect(object == (try JSONSerialization.jsonObject(with: fixture) as? NSDictionary))
         #expect(object == ["companyGateway": ["_0": "https://mcp-gateway.northwind.example/mcp"]])
     }
 
-    @Test func devLoginFileLoads() throws {
+    @Test func connectionFileDamagedIsReportedAndKept() throws {
+        let dir = TempDir()
+        defer { dir.remove() }
+        let url = dir.file("connection.json")
+        let damaged = Data(#"{"companyGateway":"#.utf8)
+        try damaged.write(to: url)
+        #expect(throws: StorageError.self) { try ConnectionFile(url: url).load() }
+        #expect(try Data(contentsOf: url) == damaged)
+        #expect(try ConnectionFile(url: dir.file("none.json")).load() == nil)
+    }
+
+    /// The file today's builds wrote: one login. It reads as the one entry for its `resource`.
+    @Test func devLoginFileLoads() async throws {
         let dir = TempDir()
         defer { dir.remove() }
         let url = dir.file("Argo/dev-login.json")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try fixtureData("dev-login", "json").write(to: url)
 
-        let loaded = try FileCredentialStore(url: url).load()
+        let vault = LoginVault(backend: FileBackend(url: url))
+        let loaded = try await vault.load(URL(string: "https://mcp-gateway.northwind.example/mcp")!)
 
-        // One login per file; `expiresAt` uses JSONEncoder's default date form (seconds since 2001).
+        #expect(try await vault.endpoints() == [URL(string: "https://mcp-gateway.northwind.example/mcp")!])
+        // `expiresAt` uses JSONEncoder's default date form (seconds since 2001).
         #expect(loaded == Credentials(clientId: "client-fake-1", redirectURI: "http://127.0.0.1:53682/callback",
                                       tokenEndpoint: URL(string: "https://auth.northwind.example/oauth/token")!,
                                       accessToken: "access-fake", refreshToken: "refresh-fake",

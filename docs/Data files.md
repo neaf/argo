@@ -6,7 +6,7 @@ Everything Argo writes on the Mac. All files are JSON written atomically (a temp
 |---|---|---|
 | `~/Library/Application Support/Argo/state.json` | open messages and what was addressed | State |
 | `~/Library/Application Support/Argo/connection.json` | the gateway address from setup | Connection |
-| `~/Library/Application Support/Argo/dev-login.json` | the login, development builds only | [Keychain and code signing](Keychain%20and%20code%20signing.md) "The private login file" |
+| `~/Library/Application Support/Argo/dev-login.json` | the gateway logins, one per endpoint, development builds only | [Keychain and code signing](Keychain%20and%20code%20signing.md) "The private login file" |
 | `~/Library/Application Support/Argo/avatars/` | profile photos and `index.json` | Avatars |
 | UserDefaults of `dev.argo.app`, key `panelAnchor` | where the window sits | Window position |
 
@@ -62,7 +62,7 @@ A file moved aside is never deleted. When the name is taken, `-2`, `-3`… is ad
 
 ## Connection
 
-`connection.json` holds the gateway address. Code: `Sources/ArgoCore/Connection.swift` `Connection`, `ConnectionStore`.
+`connection.json` holds the gateway address. Code: `Sources/ArgoCore/Storage/ConnectionFile.swift` `Connection`, `ConnectionFile`.
 
 ```json
 {
@@ -73,6 +73,14 @@ A file moved aside is never deleted. When the name is taken, `-2`, `-3`… is ad
 ```
 
 The shape is Swift's synthesized `Codable` for an enum case with one unlabeled value: the case name as key, the value under `_0` ([SE-0295](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0295-codable-synthesis-for-enums-with-associated-values.md)). The URL is a string with escaped slashes, as `JSONEncoder` writes it. Source: a scripted encode of the same enum. `argo-probe` reads the same file.
+
+| File on disk | What Argo does |
+|---|---|
+| absent | first open: setup runs |
+| the shape above | starts the list on that gateway |
+| cannot be read or does not decode | left as it is; setup runs and says "Argo can't read its saved connection."; the file is replaced only when setup saves a new connection. `argo-probe` stops with the error unless `--gateway` names an address |
+
+Pinned by `Tests/ArgoCoreTests/FormatTests.swift`.
 
 ## Avatars
 
