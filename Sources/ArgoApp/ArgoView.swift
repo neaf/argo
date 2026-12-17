@@ -267,7 +267,7 @@ private struct Readout: View {
 
     private func cell<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 6) { content() }
-            .padding(EdgeInsets(top: 6, leading: 12, bottom: 7, trailing: 12))
+            .padding(EdgeInsets(top: 8, leading: 12, bottom: 5, trailing: 12))  // text 2 pt lower (user)
     }
 
     private var divider: some View { Theme.rule.frame(width: 1) }
