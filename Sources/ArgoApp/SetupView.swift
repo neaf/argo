@@ -447,9 +447,11 @@ private struct FoundStep: View {
     private func cell(_ kind: DisplayKind, _ label: String) -> some View {
         let n = model.rows.filter { $0.kind == kind }.count
         return VStack(alignment: .leading, spacing: 3) {
-            Text(model.lookingBack ? "–" : "\(n)")
-                .font(Theme.mono(20, .bold))
-                .monospacedDigit()
+            Group {
+                if model.lookingBack { PulsingDash() } else { Text("\(n)") }
+            }
+            .font(Theme.mono(20, .bold))
+            .monospacedDigit()
             HStack(spacing: 5) {
                 Chip(kind: kind)
                 Text(label).font(Theme.ui(11)).foregroundStyle(Theme.ink2).lineLimit(1).fixedSize()
@@ -457,6 +459,21 @@ private struct FoundStep: View {
         }
         .padding(EdgeInsets(top: 7, leading: 9, bottom: 8, trailing: 2))
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The count's placeholder while Argo looks back: a dash that breathes slowly (1.6 s), so the
+/// screen shows it is still working. Still when the system asks for reduced motion.
+private struct PulsingDash: View {
+    var body: some View {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            Text("–").opacity(0.6)
+        } else {
+            TimelineView(.animation) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                Text("–").opacity(0.3 + 0.7 * (0.5 + 0.5 * cos(t * 2 * .pi / 1.6)))
+            }
+        }
     }
 }
 
