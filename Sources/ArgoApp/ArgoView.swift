@@ -10,17 +10,40 @@ struct ArgoRoot: View {
     var onSize: (CGSize) -> Void = { _ in }
 
     var body: some View {
-        Group {
-            if model.showsPill {
-                PillView(model: model)
-            } else {
-                ArgoWindow(model: model)
+        PanelFill(trailing: model.showsQuietMark) {
+            Group {
+                if model.showsPill {
+                    PillView(model: model).fixedSize()
+                } else {
+                    ArgoWindow(model: model).fixedSize(horizontal: true, vertical: false)
+                }
             }
+            // Sized to the content's own height, so this is what the panel hugs.
+            Color.clear
+                .allowsHitTesting(false)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { onSize($0) }
         }
-        .fixedSize()
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { onSize($0) }
-        .frame(maxWidth: .infinity, maxHeight: .infinity,
-               alignment: model.showsQuietMark ? .topTrailing : .topLeading)
+    }
+}
+
+/// Lays the content out at the panel's real height, so while the panel's height glides (a frame
+/// at a time, `PanelHeightAnimator`) the toast and the status strip stay on its bottom edge
+/// instead of where the content's final layout puts them (user, 2026-12-17). The second view is
+/// sized to the content's own (ideal) size: that is the size the panel is fitted to.
+private struct PanelFill: Layout {
+    var trailing: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ideal = subviews.first?.sizeThatFits(.unspecified) ?? .zero
+        return CGSize(width: proposal.width ?? ideal.width, height: proposal.height ?? ideal.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let content = subviews.first else { return }
+        let ideal = content.sizeThatFits(.unspecified)
+        let origin = CGPoint(x: trailing ? bounds.maxX - ideal.width : bounds.minX, y: bounds.minY)
+        content.place(at: origin, proposal: ProposedViewSize(width: ideal.width, height: bounds.height))
+        subviews.dropFirst().forEach { $0.place(at: origin, proposal: ProposedViewSize(ideal)) }
     }
 }
 
@@ -41,7 +64,10 @@ struct ArgoWindow: View {
                 list
             }
         }
+        // Setup and tips keep their own height; the list takes the panel's (see `PanelFill`).
+        .fixedSize(horizontal: false, vertical: model.setup != nil || model.tips != nil)
         .frame(width: Theme.width)
+        .frame(maxHeight: .infinity, alignment: .top)
         .overlayPreferenceValue(TipAnchors.self) { anchors in
             if model.tips != nil, model.setup == nil {
                 TipLines(anchors: anchors)
@@ -61,12 +87,26 @@ struct ArgoWindow: View {
             EmptyNote(signedOut: model.canSignIn && !model.statusOK)
         } else {
             ItemList(model: model)
+                .layoutPriority(1)
         }
-        if let toast = model.toast {
-            ToastBar(toast: toast, undo: model.undo)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+        // Mid-glide, a panel taller than the content's layout leaves its extra height here, so
+        // the footer stays on the panel's bottom edge.
+        Spacer(minLength: 0)
+        footer
+    }
+
+    /// The toast and the status strip, one block on the panel's bottom edge (`PanelFill`): while
+    /// the panel's height glides it rides with the edge as a unit. The toast fades in and out in
+    /// its place in the block, never sliding on its own (user, 2026-12-17).
+    private var footer: some View {
+        VStack(spacing: 0) {
+            if let toast = model.toast {
+                ToastBar(toast: toast, undo: model.undo)
+                    .opacity(model.toastFading ? 0 : 1)
+                    .transition(.opacity)
+            }
+            Readout(model: model)
         }
-        Readout(model: model)
     }
 }
 

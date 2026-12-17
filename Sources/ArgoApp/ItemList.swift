@@ -33,16 +33,20 @@ struct ItemList: View {
     var body: some View {
         ScrollViewReader { proxy in
             scroller
-                .frame(height: viewport > 0 ? viewport : nil)
+                // Its own height is the viewport; while the panel's height glides it takes what
+                // the panel leaves it (`PanelFill`): rows sliding up stay in view while the panel
+                // shrinks, and a growing panel uncovers the rows below.
+                .frame(minHeight: viewport > 0 ? 0 : nil, idealHeight: viewport > 0 ? viewport : nil,
+                       maxHeight: viewport > 0 ? max(viewport, model.maxListHeight) : nil)
                 .coordinateSpace(name: "list")
                 .onPreferenceChange(RowFrames.self) { value in
                     MainActor.assumeIsolated { frames = value; markVisibleSeen() }
                 }
                 .onPreferenceChange(ContentHeight.self) { value in
                     MainActor.assumeIsolated {
-                        // Measured a frame after the rows changed, so outside their animation:
-                        // the list's height takes the same curve, and the panel follows it.
-                        withAnimation(model.recentHeightMotion?.animation) { contentHeight = value }
+                        // No animation of its own: the panel's height glides, and the list's
+                        // height follows the panel frame by frame (`PanelFill`).
+                        withAnimation(nil) { contentHeight = value }
                         model.listContentHeight = value
                     }
                 }
