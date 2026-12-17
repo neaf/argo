@@ -108,9 +108,9 @@ Requests for discovery, registration and tokens time out after 30 s (`OAuthClien
 |---|---|
 | `200` with `access_token` | stores the new tokens; a missing `refresh_token` keeps the old one |
 | an OAuth error body with `invalid_grant` or `invalid_client` | the login is gone: deletes this endpoint's login and shows signed out |
-| any other failure, a bare HTTP 401 included | transient: the login stays and the next poll tries again |
+| any other failure, a bare HTTP 401 included | transient: the login stays, the window says "Can't check Slack right now." and the poll backs off (2, 4, 8, then 15 minutes) |
 
-`invalid_grant` (the grant or refresh token is invalid, expired or revoked) and `invalid_client` are the token endpoint's error codes in [RFC 6749 section 5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2). A bare 401 can come from a proxy or an outage in front of the gateway, so it says nothing about the refresh token. Code: `OAuthClient.tokenRequest`, `OAuthClient.performRefresh`.
+`invalid_grant` (the grant or refresh token is invalid, expired or revoked) and `invalid_client` are the token endpoint's error codes in [RFC 6749 section 5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2). A bare 401 can come from a proxy or an outage in front of the gateway, so it says nothing about the refresh token. Code: `OAuthClient.tokenRequest`, `OAuthClient.performRefresh`, `UserMessage(pollError:host:)`; test `aBare401FromTheTokenEndpointBacksOff` in `Tests/ArgoCoreTests/SessionTests.swift`.
 
 Concurrent refreshes share one request. A sign-out while a refresh runs wins: the refresh finds its endpoint deleted and stores nothing ([Keychain and code signing](Keychain%20and%20code%20signing.md) "Stored logins").
 

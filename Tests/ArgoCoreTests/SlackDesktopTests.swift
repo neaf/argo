@@ -46,10 +46,10 @@ let twoWorkspaces = Data("""
 }
 
 @MainActor @Suite struct TeamIdTests {
-    func source(_ fetcher: StubFetcher, _ dir: TempDir, reads: Counter, file: Data?) -> LiveSource {
-        LiveSource(endpoint: testEndpoint, fetcher: fetcher, stateFile: StateFile(url: dir.file("state.json")),
-                   whoami: { ("U1", "Ada Quill") }, login: {}, openURL: { _ in },
-                   readSlackDesktopState: { reads.bump(); return file })
+    func source(_ fetcher: StubFetcher, _ dir: TempDir, reads: Counter, file: Data?) -> ConnectionSession {
+        ConnectionSession(endpoint: testEndpoint, fetcher: fetcher, stateFile: StateFile(url: dir.file("state.json")),
+                          whoami: { ("U1", "Ada Quill") }, login: {}, openURL: { _ in },
+                          readSlackDesktopState: { reads.bump(); return file })
     }
 
     func mention(_ ts: Double, host: String) -> Item {
@@ -68,7 +68,7 @@ let twoWorkspaces = Data("""
         let live = source(fetcher, dir, reads: reads, file: nil)
         for _ in 0..<3 { try await live.pollOnce() }
         #expect(reads.value == 1)
-        #expect(live.slackTeamId == nil)
+        #expect(live.snapshot.teamId == nil)
     }
 
     /// The file read once still serves later polls: the workspace is matched once a permalink arrives.
@@ -79,10 +79,10 @@ let twoWorkspaces = Data("""
         let fetcher = StubFetcher()
         let live = source(fetcher, dir, reads: reads, file: twoWorkspaces)
         try await live.pollOnce()
-        #expect(live.slackTeamId == nil)  // two workspaces, no permalink yet
+        #expect(live.snapshot.teamId == nil)  // two workspaces, no permalink yet
         fetcher.result = [mention(20, host: "acme-south.slack.com")]
         try await live.pollOnce()
-        #expect(live.slackTeamId == "TBBB222")
+        #expect(live.snapshot.teamId == "TBBB222")
         try await live.pollOnce()
         #expect(reads.value == 1)
         await live.flushSaves()

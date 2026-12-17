@@ -108,20 +108,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             exit(0)
         }
         // `--fake` never touches the Keychain login, state.json or connection.json: only
-        // LiveSource and the live setup do. `--fake setup` walks setup with scripted answers
-        // (`--fake setup none`: nothing found in Claude Code's config).
+        // ConnectionSession and the live setup do. `--fake setup` walks setup with scripted
+        // answers (`--fake setup none`: nothing found in Claude Code's config).
         if let i = args.firstIndex(of: "--fake") {
             isFake = true
             if args.indices.contains(i + 1), args[i + 1] == "setup" {
                 if args.indices.contains(i + 2), args[i + 2] == "none" { fakeFound = [] }
-                model = AppModel(source: IdleSource())
+                model = AppModel(source: nil)
                 beginSetup(isChange: false)
             } else {
                 model = AppModel(source: FakeSource.fromArguments(args)!)
                 model.connectionHost = "mcp-gateway.example.com"
             }
         } else {
-            model = AppModel(source: IdleSource())
+            model = AppModel(source: nil)
             do {
                 if let connection = try connections.load() {
                     // Set up before: the list starts at once, and a login that stopped working
@@ -156,8 +156,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Connection and setup
 
     private var isFake = false
-    private var live: LiveSource?
-    /// Builds the list once the vault said whether a login exists; replaced by a newer start.
+    private var live: ConnectionSession?
+    /// Closes the replaced session, then starts the new one; a newer start waits for it first.
     private var listStart: Task<Void, Never>?
     /// The real data folder; read only on the live paths, never in `--fake` or `--render-png` runs.
     private lazy var paths = ArgoPaths.live()
@@ -174,19 +174,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.use(FakeSource(scenario: .few))
             return
         }
-        live?.close()  // the replaced list stops and never writes the state file again
+        let previous = listStart, old = live
+        previous?.cancel()
         live = nil
-        listStart?.cancel()
         let vault = self.vault, paths = self.paths
         listStart = Task { [weak self] in
-            // Off the main thread: the vault reads the Keychain or the login file.
-            let signedIn = (try? await vault.load(connection.endpoint)) != nil
+            // The replaced session is closed before the new one reads the state file, so its
+            // last save never lands over the new list.
+            await previous?.value
+            await old?.close()
             guard let self, !Task.isCancelled else { return }
-            let source = LiveSource(gateway: Gateway(endpoint: connection.endpoint, vault: vault), paths: paths,
-                                    home: FileManager.default.homeDirectoryForCurrentUser, signedIn: signedIn)
-            self.live = source
-            self.model.use(source)
-            source.start()  // polls with the stored login; signed out it opens the sign-in once by itself
+            let session = ConnectionSession(gateway: Gateway(endpoint: connection.endpoint, vault: vault),
+                                            paths: paths, home: FileManager.default.homeDirectoryForCurrentUser)
+            self.live = session
+            self.model.use(session)
+            session.start()  // polls with the stored login; signed out it opens the sign-in once by itself
         }
     }
 
@@ -415,7 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let inSetup = model.setup != nil
         if let host = model.connectionHost, !inSetup {
-            add(model.source.selfName.map { "\(host), as \($0)" } ?? host, nil)
+            add(model.selfName.map { "\(host), as \($0)" } ?? host, nil)
         }
         add(inSetup ? "Setting up Argo" : model.statusSummary, nil)
         menu.addItem(.separator())

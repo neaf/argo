@@ -54,11 +54,15 @@ Older and newer files:
 |---|---|
 | version 2 | reads it once: both watermarks take its single `watermark`, the owner is the current endpoint and its `selfId`; the next save writes version 3. Its other keys are as above, with `selfId` in place of `owner`; items may lack `participantIds` |
 | no `version` key (the first format), or version 1 | not converted: moved to `state.unreadable-<unix time>.json` |
-| version 4 or higher | left untouched; Argo keeps the list in memory, saves nothing and says so in the status |
+| version 4 or higher | left untouched; Argo keeps the list in memory, saves nothing and says so in the banner |
 | does not decode | moved to `state.unreadable-<unix time>.json`; Argo starts with an empty list |
-| cannot be read (for example no permission) | left untouched; Argo saves nothing and says so in the status |
+| cannot be read (for example no permission) | left untouched; Argo saves nothing and says so in the banner |
 
-A file moved aside is never deleted. When the name is taken, `-2`, `-3`… is added before `.json`. A failed save shows in the status and the list goes on in memory.
+A file moved aside is never deleted. When the name is taken, `-2`, `-3`… is added before `.json`. A failed save shows and the list goes on in memory.
+
+Where these show: every problem with the state file is one sentence in the window's banner (`UserMessage` in `Sources/ArgoCore/Session/UserMessage.swift`), kept apart from Slack's status, so the status strip's lamp and last check stay true. Lasting problems (a newer version, a file that cannot be read, a failed save) stay while they last; the notes that a file was moved aside show for 5 minutes. Tests: `SessionTests` in `Tests/ArgoCoreTests/SessionTests.swift`.
+
+A replaced connection's session is closed before the next one reads the file: `ConnectionSession.close()` writes its last change, then refuses every later write.
 
 ## Connection
 

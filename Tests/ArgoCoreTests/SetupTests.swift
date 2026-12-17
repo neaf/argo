@@ -91,17 +91,4 @@ private func tempURL(_ name: String) -> URL {
         #expect(noSlack.snapshot.stage == .noSlack)
         #expect(try connections.load() == nil)  // nothing saved until Slack answers
     }
-
-    @Test func signOutNeverOpensTheBrowserByItself() async throws {
-        let logins = Counter()
-        let url = tempURL("state.json")
-        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let source = LiveSource(endpoint: testEndpoint, fetcher: StubFetcher(), stateFile: StateFile(url: url), signedIn: true,
-                                whoami: { ("U1", "Ada Quill") }, login: { logins.bump() },
-                                openURL: { _ in }, autoSignIn: true)
-        await source.signOut()
-        source.start()
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(source.status == .signedOut && source.canSignIn && logins.value == 0)
-    }
 }

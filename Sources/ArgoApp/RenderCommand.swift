@@ -56,12 +56,12 @@ enum RenderCommand {
         print("rendered \(count) PNGs to \(url.path)")
     }
 
-    /// Setup's states (`setup-*`) and the tips card, with the storyboard's invented gateway.
+    /// Setup's states (`setup-*`) and the tips card, with an invented gateway.
     private static func renderSetup(_ out: (AppModel, String, Bool) -> Void) {
         let address = "https://mcp-gateway.northwind.example/mcp"
         let host = "mcp-gateway.northwind.example"
         let connections = FakeSetup.connections
-        func setup(_ name: String, _ snapshot: SetupFlow.Snapshot, source: ItemSource = IdleSource()) {
+        func setup(_ name: String, _ snapshot: SetupFlow.Snapshot, source: ListSource? = nil) {
             let model = AppModel(source: source)
             let flow = SetupFlow(backend: FakeSetup.backend(found: []), connections: connections)
             flow.debugSet(snapshot)

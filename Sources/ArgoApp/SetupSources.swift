@@ -1,18 +1,6 @@
 import ArgoCore
 import Foundation
 
-/// The list before any connection exists: empty, signed out, offers nothing. Setup covers it.
-@MainActor
-final class IdleSource: ItemSource {
-    let rows: [DisplayRow] = []
-    let status: SourceStatus = .signedOut
-    var onChange: (() -> Void)?
-    var canSignIn: Bool { false }
-    func markAddressed(_ rowId: DisplayRow.ID) {}
-    func undoLastAddressed() {}
-    func signIn() async {}
-}
-
 /// `--fake setup`: setup's states with scripted answers, no network, no keychain, no browser.
 /// The address picks the path: "typo" can't be reached, "notmcp" is not an MCP server,
 /// "closed" times out in the browser, "noslack" has no Slack; anything else asks for Slack's

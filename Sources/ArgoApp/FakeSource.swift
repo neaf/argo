@@ -3,19 +3,33 @@ import Foundation
 
 /// Sample data for UI work (`--fake [busy|few|empty|signedout]`).
 /// All names and text are fictional. Never touches the network, the Keychain or Application
-/// Support: state lives in memory, photos are drawn (`SamplePortraits`).
+/// Support: state lives in memory, photos are drawn (`Photo.sample`).
 @MainActor
-final class FakeSource: ItemSource, SamplePortraits {
+final class FakeSource: ListSource {
     enum Scenario: String { case busy, few, empty, signedout }
 
     private(set) var status: SourceStatus
     var onChange: (() -> Void)?
-    var rows: [DisplayRow] { state.rows }
 
     private var state = ListState()
     private var last: AddressedAction?
     private var arrivalIndex = 0
     private var arrivals: Task<Void, Never>?
+    private var signingIn: Task<Void, Never>?
+
+    var snapshot: SourceSnapshot {
+        let rows = state.rows
+        var lastCheck: Date?
+        if case .ok(let date) = status { lastCheck = date }
+        return SourceSnapshot(rows: rows, status: status, canSignIn: status == .signedOut, lastCheck: lastCheck,
+                              photos: Self.photos(rows))
+    }
+
+    /// Everyone has a drawn portrait except one person, to show the initials fallback.
+    private static func photos(_ rows: [DisplayRow]) -> [String: Photo] {
+        let ids = rows.flatMap { [$0.last.authorId] + $0.last.participantIds }
+        return Dictionary(ids.filter { $0 != userId("Elena Duarte") }.map { ($0, Photo.sample) }) { a, _ in a }
+    }
 
     /// Reads `--fake` and its optional scenario from the launch arguments.
     static func fromArguments(_ args: [String]) -> FakeSource? {
@@ -48,17 +62,18 @@ final class FakeSource: ItemSource, SamplePortraits {
         onChange?()
     }
 
-    func signIn() async {
-        try? await Task.sleep(for: .seconds(1))
-        status = .ok(lastCheck: Date())
-        onChange?()
-        startArrivals(every: 30)
+    func signIn() {
+        signingIn?.cancel()
+        signingIn = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, !Task.isCancelled else { return }
+            self.status = .ok(lastCheck: Date())
+            self.onChange?()
+            self.startArrivals(every: 30)
+        }
     }
 
-    /// Everyone has a drawn portrait except one person, to show the initials fallback.
-    func hasSamplePortrait(_ userId: String) -> Bool {
-        userId != Self.userId("Elena Duarte")
-    }
+    func signOut() {}
 
     private func startArrivals(every seconds: Double) {
         arrivals?.cancel()

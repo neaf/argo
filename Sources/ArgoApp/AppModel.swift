@@ -3,11 +3,6 @@ import ArgoCore
 import Observation
 import SwiftUI
 
-/// Sample photos drawn in the app for `--fake` (no network, no files).
-@MainActor protocol SamplePortraits {
-    func hasSamplePortrait(_ userId: String) -> Bool
-}
-
 /// Header drag, in screen points from where the drag started (y up).
 @MainActor struct PanelDrag {
     let begin: () -> Void
@@ -15,7 +10,8 @@ import SwiftUI
     let end: () -> Void
 }
 
-/// UI state over an `ItemSource`: rows, arrivals, the undo toast, collapse.
+/// UI state over a `ListSource` snapshot: rows, arrivals, the undo toast, collapse. No source
+/// (before any connection exists) reads as an empty, signed-out list that offers no sign-in.
 @MainActor @Observable
 final class AppModel {
     struct Toast: Equatable {
@@ -30,13 +26,15 @@ final class AppModel {
     /// Tips card: after setup (with the step strip), or reopened from the menu.
     enum Tips { case afterSetup, fromMenu }
 
-    @ObservationIgnored private(set) var source: ItemSource
+    @ObservationIgnored private(set) var source: ListSource?
+    /// The source's last snapshot; views read its parts through the properties below.
+    @ObservationIgnored private var snapshot = SourceSnapshot()
 
     /// The setup card's state while setup runs (first open, or Change connection…).
     private(set) var setup: SetupFlow.Snapshot?
     @ObservationIgnored private(set) var setupFlow: SetupFlow?
     private(set) var tips: Tips?
-    /// The result step's Launch at Login box, ticked by default (D-setup-3).
+    /// The result step's Launch at Login box, ticked by default.
     var launchAtLoginChoice = true
     /// The connection's host, for the menu.
     var connectionHost: String?
@@ -46,7 +44,11 @@ final class AppModel {
     @ObservationIgnored var onSetupCancelled: (() -> Void)?
 
     private(set) var rows: [DisplayRow] = []
-    private(set) var status: SourceStatus
+    private(set) var status: SourceStatus = .signedOut
+    /// A problem with the saved list (shown in the banner while Slack may be fine).
+    private(set) var problem: UserMessage?
+    /// The signed-in person's Slack name, for the menu.
+    private(set) var selfName: String?
     /// The source offers "Sign in" (signed out, a failed sign-in, Slack waiting for approval).
     private(set) var canSignIn = false
     /// The last successful check, kept for the status strip while signed out.
@@ -78,10 +80,9 @@ final class AppModel {
     @ObservationIgnored private var loaded = false
     @ObservationIgnored private var clockTask: Task<Void, Never>?
 
-    init(source: ItemSource) {
+    init(source: ListSource?) {
         self.source = source
-        self.status = source.status
-        source.onChange = { [weak self] in self?.sourceChanged() }
+        source?.onChange = { [weak self] in self?.sourceChanged() }
         sourceChanged()
         clockTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -94,9 +95,10 @@ final class AppModel {
     // MARK: Derived
 
     var isSignedOut: Bool { status == .signedOut }
+    /// The banner's sentence: what is wrong with Slack, else with the saved list.
     var errorText: String? {
-        if case .error(let text) = status { return text }
-        return nil
+        if case .error(let message) = status { return message.text }
+        return problem?.text
     }
     var statusOK: Bool {
         if case .ok = status { return true }
@@ -106,30 +108,35 @@ final class AppModel {
     var statusSummary: String {
         switch status {
         case .signedOut: return "Not signed in to Slack"
-        case .error(let text): return text
+        case .error(let message): return message.text
         case .ok(let date) where date == .distantPast: return "Checking Slack…"
         case .ok(let date): return "Last checked Slack at \(date.formatted(date: .omitted, time: .shortened))"
         }
     }
     var undoPending: Bool { toast?.canUndo == true }
     /// Nothing waits: the window folds into its bar, dimmed.
-    var quiet: Bool { rows.isEmpty && !undoPending && !openedEmpty && statusOK && setup == nil && tips == nil }
-    var showsPill: Bool { collapsed || quiet }
-    /// The folded bar is the dimmed empty bar: nothing to address and Slack in view (R30).
-    var showsEmptyBar: Bool { showsPill && rows.isEmpty && statusOK && setup == nil && tips == nil }
-    /// A sample portrait instead of a photo file (fake mode only).
-    func samplePortrait(_ userId: String) -> Bool {
-        (source as? SamplePortraits)?.hasSamplePortrait(userId) ?? false
+    /// A problem with the saved list keeps the window open on its banner, as a Slack problem does.
+    var quiet: Bool {
+        rows.isEmpty && !undoPending && !openedEmpty && statusOK && problem == nil && setup == nil && tips == nil
     }
-    func avatarFile(_ userId: String) -> URL? { source.avatarFile(for: userId) }
+    var showsPill: Bool { collapsed || quiet }
+    /// The folded bar is the dimmed empty bar: nothing to address and Slack in view.
+    var showsEmptyBar: Bool { showsPill && rows.isEmpty && statusOK && problem == nil && setup == nil && tips == nil }
+    /// The banner shows: Slack can't be seen, or the saved list has a problem.
+    var showsBanner: Bool { !statusOK || problem != nil }
+    /// A photo file, a drawn sample portrait (fake data) or initials.
+    func photo(_ userId: String) -> Photo { snapshot.photo(for: userId) }
 
     // MARK: Source
 
     private func sourceChanged() {
-        let incoming = source.rows
-        status = source.status
-        canSignIn = source.canSignIn
-        if case .ok(let date) = status, date != .distantPast { lastCheck = date }
+        snapshot = source?.snapshot ?? SourceSnapshot()
+        let incoming = snapshot.rows
+        status = snapshot.status
+        problem = snapshot.problem
+        selfName = snapshot.selfName
+        canSignIn = snapshot.canSignIn
+        if let date = snapshot.lastCheck { lastCheck = date }
         let previous = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.last.id) })
         var arrived: [DisplayRow.ID: Fresh] = [:]
         if loaded {
@@ -171,7 +178,7 @@ final class AppModel {
         guard let row = rows.first(where: { $0.id == id }) else { return }
         lastAddressed = id
         withAnimation(motion(.rowChange)) {
-            source.markAddressed(id)
+            source?.markAddressed(id)
             showToast("Marked addressed: \(RowLabels.name(row))", canUndo: true)
         }
     }
@@ -181,34 +188,30 @@ final class AppModel {
         restoring = id
         lastAddressed = nil
         withAnimation(motion(.rowChange)) {
-            source.undoLastAddressed()
+            source?.undoLastAddressed()
             let name = rows.first(where: { $0.id == id }).map(RowLabels.name) ?? "the message"
             showToast("Back in the list: \(name)", canUndo: false)
         }
     }
 
     func open(_ row: DisplayRow) {
-        if !SlackLink.open(row.last, teamId: source.slackTeamId) {
+        if !SlackLink.open(row.last, teamId: snapshot.teamId) {
             showToast("This message has no Slack link", canUndo: false)
         }
     }
 
-    func signIn() {
-        Task { await source.signIn() }
-    }
+    func signIn() { source?.signIn() }
 
-    func signOut() {
-        Task { await source.signOut() }
-    }
+    func signOut() { source?.signOut() }
 
     // MARK: Setup and tips
 
     /// Shows the list of another source (after setup or Change connection…).
-    func use(_ newSource: ItemSource) {
-        source.onChange = nil
+    func use(_ newSource: ListSource?) {
+        source?.onChange = nil
         source = newSource
         loaded = false
-        newSource.onChange = { [weak self] in self?.sourceChanged() }
+        newSource?.onChange = { [weak self] in self?.sourceChanged() }
         sourceChanged()
     }
 
@@ -290,7 +293,7 @@ final class AppModel {
             try? await Task.sleep(for: .seconds(canUndo ? 6 : 2.6))
             guard !Task.isCancelled, let self else { return }
             // Fade in its place over the rows, then drop it. It floats over the list and takes
-            // no layout, so neither step changes the window's height (user, 2026-12-17).
+            // no layout, so neither step changes the window's height.
             let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             withAnimation(reduce ? nil : .easeOut(duration: Self.toastFade)) { self.toastFading = true }
             if !reduce { try? await Task.sleep(for: .seconds(Self.toastFade)) }

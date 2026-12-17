@@ -2,7 +2,7 @@ import AppKit
 import ArgoCore
 import SwiftUI
 
-/// One row: a DM conversation or a mention (prototype `.row`). Grid: photo | text | actions.
+/// One row: a DM conversation or a mention. Grid: photo | text | actions.
 struct ItemRow: View {
     let row: DisplayRow
     let model: AppModel
@@ -266,20 +266,29 @@ private struct Face: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack {
             shape.fill(Theme.rule)
-            if let image = PhotoCache.image(model.avatarFile(userId), token: model.avatarToken) {
-                Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
-            } else if model.samplePortrait(userId) {
+            switch model.photo(userId) {
+            case .file(let url):
+                if let image = PhotoCache.image(url, token: model.avatarToken) {
+                    Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
+                } else {
+                    initials
+                }
+            case .sample:
                 Portrait(name: name)
-            } else {
-                Text(RowLabels.initials(name))
-                    .font(Theme.ui(font, .bold))
-                    .kerning(0.1)
-                    .foregroundStyle(Theme.ink)
+            case .none:
+                initials
             }
         }
         .frame(width: size, height: size)
         .clipShape(shape)
         .accessibilityHidden(true)
+    }
+
+    private var initials: some View {
+        Text(RowLabels.initials(name))
+            .font(Theme.ui(font, .bold))
+            .kerning(0.1)
+            .foregroundStyle(Theme.ink)
     }
 }
 
@@ -310,7 +319,7 @@ private struct Face: View {
     }
 }
 
-/// The prototype's drawn stand-in photo (48 × 48 view box), picked from a hash of the name.
+/// A drawn stand-in photo (48 × 48 view box), picked from a hash of the name.
 struct Portrait: View {
     let name: String
 
@@ -319,7 +328,7 @@ struct Portrait: View {
     private static let bg: [UInt32] = [0x6C8A9A, 0x8A7D6B, 0x5E7C6A, 0x7D6C8C, 0x9A7462, 0x5F7390, 0x86906A]
     private static let shirt: [UInt32] = [0x2F4858, 0xD9D4CB, 0x7A3E3E, 0x3E5C45, 0x4B4F7A, 0xC9A24B, 0x2B2B2B]
 
-    /// FNV-1a over UTF-16 units, as the prototype's `hash()`.
+    /// FNV-1a over UTF-16 units.
     static func hash(_ s: String) -> UInt32 {
         var h: UInt32 = 2_166_136_261
         for u in s.utf16 { h = (h ^ UInt32(u)) &* 16_777_619 }

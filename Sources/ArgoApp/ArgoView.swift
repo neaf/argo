@@ -27,7 +27,7 @@ struct ArgoRoot: View {
 
 /// Lays the content out at the panel's real height, so while the panel's height glides (a frame
 /// at a time, `PanelHeightAnimator`) the status strip stays on its bottom edge
-/// instead of where the content's final layout puts them (user, 2026-12-17). The second view is
+/// instead of where the content's final layout puts them. The second view is
 /// sized to the content's own (ideal) size: that is the size the panel is fitted to.
 private struct PanelFill: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -77,7 +77,7 @@ struct ArgoWindow: View {
     }
 
     @ViewBuilder private var list: some View {
-        if !model.statusOK {
+        if model.showsBanner {
             Banner(model: model)
         }
         if model.rows.isEmpty {
@@ -117,7 +117,7 @@ struct HeaderBar<Trailing: View>: View {
                 Text("Argo")
                     .font(Theme.ui(13, .bold))
                     .kerning(0.26)
-                    .offset(y: -1)  // sits optically centred on the mark (user, 2026-12-17)
+                    .offset(y: -1)  // sits optically centred on the mark
                 Spacer(minLength: 0)
             }
             trailing
@@ -169,7 +169,7 @@ extension View {
     }
 }
 
-/// Mark and name only; the list below is the whole story (R18: no count). Click anywhere on it
+/// Mark and name only; the list below is the whole story (no count). Click anywhere on it
 /// to collapse, drag it to move the panel. The dash on the right hints at the click.
 private struct Header: View {
     let model: AppModel
@@ -217,13 +217,14 @@ private struct Banner: View {
     }
 
     private var message: Text {
-        let rest = model.rows.isEmpty ? "" : " The list below is from the last check."
+        // A problem with the saved list alone leaves the rows current.
+        let rest = model.rows.isEmpty || model.statusOK ? "" : " The list below is from the last check."
         if model.isSignedOut {
-            return Text("Signed out of Slack.").fontWeight(.bold)
+            return Text(UserMessage.signedOut.text).fontWeight(.bold)
                 + Text(rest).foregroundStyle(Theme.ink2)
         }
-        // LiveSource words its errors in full.
-        return Text(model.errorText ?? "Can't check Slack.").fontWeight(.bold)
+        // Every sentence comes from `UserMessage`.
+        return Text(model.errorText ?? UserMessage.slackUnreachable.text).fontWeight(.bold)
             + Text(rest).foregroundStyle(Theme.ink2)
     }
 }
@@ -280,7 +281,7 @@ extension View {
 }
 
 /// The status strip: link state with its lamp, last check, oldest waiting. After a row action
-/// the hint takes its place for a few seconds (user, 2026-12-17): the first two cells merge
+/// the hint takes its place for a few seconds: the first two cells merge
 /// into the message, and the last cell becomes Undo (empty when there is nothing to undo).
 /// The two cross-fade in place; both are one line in the same type and padding, so the
 /// strip's size never changes and nothing else moves.
@@ -338,7 +339,7 @@ private struct Readout: View {
             .padding(.leading, 2)
             .frame(maxWidth: .infinity, alignment: .leading)
             divider
-            // Nothing to undo ("Back in the list"): the last cell stays empty (user).
+            // Nothing to undo ("Back in the list"): the last cell stays empty.
             UndoCell(undo: model.undo)
                 .hidden(model.toast?.canUndo != true)
         }
@@ -361,7 +362,7 @@ private struct Readout: View {
 
     private func cell<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 6) { content() }
-            .padding(EdgeInsets(top: 7, leading: 12, bottom: 6, trailing: 12))  // text 1 pt lower (user)
+            .padding(EdgeInsets(top: 7, leading: 12, bottom: 6, trailing: 12))  // text 1 pt lower
     }
 
     private var divider: some View { Theme.rule.frame(width: 1) }
@@ -384,7 +385,7 @@ private struct Readout: View {
 /// Folded: the header bar narrowed to the mark and the count (+ red lamp when Argo can't see
 /// Slack), pinned at the panel's top-right anchor. Click expands, drag moves. With nothing to
 /// address it is the same bar, dimmed: the mark's empty frame and a hollow 0 in the count's
-/// place, so the bar keeps its size and the count lands where the 0 was (R30).
+/// place, so the bar keeps its size and the count lands where the 0 was.
 struct PillView: View {
     let model: AppModel
     /// Draw the hover state (offscreen rendering only).
@@ -412,8 +413,8 @@ struct PillView: View {
         .clipShape(shape)
         .overlay(shape.strokeBorder(Theme.edge, lineWidth: 1))
         .animation(.easeOut(duration: 0.25), value: hover)
-        // The dimmed look is set at once, as the bar with items changes (user, 2026-12-17: "no
-        // fading at all, it should behave like with entries"): outside the hover animation.
+        // The dimmed look is set at once, as the bar with items changes, with no fade: outside
+        // the hover animation.
         .opacity(empty ? (hover ? 0.85 : 0.5) : 1)
         .animation(nil, value: empty)  // not even under an arrival's animation
         .contentShape(shape)
