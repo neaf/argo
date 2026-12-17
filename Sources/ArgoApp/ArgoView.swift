@@ -44,7 +44,7 @@ struct ArgoWindow: View {
         .frame(width: Theme.width)
         .overlayPreferenceValue(TipAnchors.self) { anchors in
             if model.tips != nil, model.setup == nil {
-                TipLines(anchors: anchors, iconX: model.menuIconX)
+                TipLines(anchors: anchors)
             }
         }
         .foregroundStyle(Theme.ink)

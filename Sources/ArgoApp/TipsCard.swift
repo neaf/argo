@@ -16,13 +16,13 @@ extension View {
 }
 
 /// The tips card (D-setup-4, R23): five labels, each tied by a thin line to its control, as on
-/// aura's "How to read it". Lines go up to the window's top edge under the menu-bar icon (the
-/// window can't draw on the menu bar), to the header's fold mark, and to one real row's buttons.
+/// aura's "How to read it". The menu-bar tips point at Argo's icon in a drawn menu bar (the app
+/// can't know where its real icon sits); the others at the header's fold mark and one real row's buttons.
 struct TipsCard: View {
     let model: AppModel
 
     /// Lanes, in points from the window's left edge: where each vertical line runs.
-    static func iconLane(_ x: CGFloat?) -> CGFloat { min(max(x ?? 255, 200), 330) }
+    static let iconLane = MenuBarSketch.iconMidX
     static let dashLane = Theme.width - 12 - 9            // header padding, 18 pt mark frame
     static let openLane = Theme.width - 14 - 1 - 8 - 13   // card padding, box edge, row padding, half a button
     static let doneLane = Theme.width - 14 - 1 - 8 + 6    // right of the Mark addressed button
@@ -30,12 +30,16 @@ struct TipsCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("How to use Argo")
-                .font(Theme.ui(15, .bold))
-                .padding(.bottom, 4)
-            let icon = Self.iconLane(model.menuIconX)
-            Tip(id: "icon1", title: "Click the Argo icon", text: "In the menu bar. Collapses or expands this window.", lane: icon)
-            Tip(id: "icon2", title: "Right-click or Option-click it", text: "Opens the Argo menu.", lane: icon)
+            HStack(alignment: .center, spacing: 0) {
+                Text("How to use Argo")
+                    .font(Theme.ui(15, .bold))
+                Spacer(minLength: 12)
+                MenuBarSketch()
+            }
+            .padding(.bottom, 4)
+            Tip(id: "icon1", title: "Click the Argo icon", text: "In the menu bar. Collapses or expands this window.",
+                lane: Self.iconLane)
+            Tip(id: "icon2", title: "Right-click or Option-click it", text: "Opens the Argo menu.", lane: Self.iconLane)
             Tip(id: "dash", title: "Click the header",
                 text: "Collapses Argo into a small bar. Drag the header to move Argo.", lane: Self.dashLane)
             ItemRow(row: model.rows.first ?? Self.sampleRow, model: model, fresh: nil, isLast: true,
@@ -68,6 +72,63 @@ struct TipsCard: View {
     }()
 }
 
+/// A drawn corner of the macOS menu bar, with Argo's icon highlighted, for the two menu-bar tips
+/// to point at. Faded at its left and inset in the card, so it reads as a picture, not a real bar.
+struct MenuBarSketch: View {
+    static let height: CGFloat = 24
+    /// Trailing space after Argo's icon: Wi-Fi, battery, clock and the gaps between them.
+    static let afterIcon: CGFloat = 4 + 16 + 12 + 25 + 12 + 58 + 10
+    /// The icon's centre, in points from the window's left edge (the card's padding is 14 pt).
+    static let iconMidX: CGFloat = Theme.width - 14 - afterIcon - 13
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Color.clear.frame(width: 44)
+            ZStack {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.white.opacity(0.17))
+                    .frame(width: 26, height: 20)
+                MenuMark()
+                    .frame(width: 18, height: 18)
+            }
+            .frame(width: 26)
+            .tipAnchor("menuIcon")
+            Color.clear.frame(width: 4)
+            Image(systemName: "wifi")
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 16)
+            Color.clear.frame(width: 12)
+            Image(systemName: "battery.75percent")
+                .font(.system(size: 14))
+                .frame(width: 25)
+            Color.clear.frame(width: 12)
+            Text("Thu 10:42")
+                .font(.system(size: 12.5, weight: .medium))
+                .fixedSize()
+                .frame(width: 58, alignment: .trailing)
+            Color.clear.frame(width: 10)
+        }
+        .foregroundStyle(Color.white.opacity(0.94))
+        .frame(height: Self.height)
+        .background(Color.black.opacity(0.26))
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.22)],
+                             startPoint: .leading, endPoint: .trailing))
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .accessibilityHidden(true)
+    }
+}
+
+/// The Sightline mark as the menu bar draws it: one colour, template style, something waiting.
+private struct MenuMark: View {
+    var body: some View {
+        ZStack {
+            SightlineGeometry.corners
+                .stroke(style: StrokeStyle(lineWidth: 1.6 * 18 / 16, lineCap: .square))
+            SightlineGeometry.diamond
+        }
+    }
+}
+
 /// `.tl`: a bold title and a short line, kept left of its line's lane.
 private struct Tip: View {
     let id: String
@@ -93,28 +154,20 @@ private struct Tip: View {
     }
 }
 
-/// The leader lines: 1 pt cyan with a dark halo, a dot on the control, an arrow at the top edge.
+/// The leader lines: 1 pt cyan with a dark halo, a dot on the control.
 struct TipLines: View {
     let anchors: [String: Anchor<CGRect>]
-    let iconX: CGFloat?
 
     var body: some View {
         GeometryReader { proxy in
             let r = { (id: String) in anchors[id].map { proxy[$0] } }
-            let routes = Self.routes(label: r, iconLane: TipsCard.iconLane(iconX))
+            let routes = Self.routes(label: r)
             ZStack {
                 ForEach(Array(routes.enumerated()), id: \.offset) { _, route in
                     let path = Path { p in p.addLines(route.points) }
                     path.stroke(Theme.badgeInk, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
                     path.stroke(Theme.badge, style: StrokeStyle(lineWidth: 1, lineJoin: .round))
-                    if route.arrow, let top = route.points.first {
-                        Path { p in
-                            p.move(to: CGPoint(x: top.x - 3.5, y: top.y + 5))
-                            p.addLine(to: top)
-                            p.addLine(to: CGPoint(x: top.x + 3.5, y: top.y + 5))
-                        }
-                        .stroke(Theme.badge, style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
-                    } else if let start = route.points.first {
+                    if let start = route.points.first {
                         Circle().fill(Theme.badge)
                             .overlay(Circle().stroke(Theme.badgeInk, lineWidth: 1))
                             .frame(width: 5, height: 5)
@@ -129,18 +182,21 @@ struct TipLines: View {
 
     struct Route {
         var points: [CGPoint]
-        var arrow = false
     }
 
     /// Each label's line, from its control to just right of the label's title.
-    static func routes(label r: (String) -> CGRect?, iconLane: CGFloat) -> [Route] {
+    static func routes(label r: (String) -> CGRect?) -> [Route] {
         func end(_ id: String) -> CGPoint? {
             r("tl-" + id).map { CGPoint(x: $0.maxX + 6, y: $0.midY.rounded() + 0.5) }
         }
         var out: [Route] = []
-        let x = iconLane.rounded() + 0.5
-        for id in ["icon1", "icon2"] {
-            if let e = end(id) { out.append(Route(points: [CGPoint(x: x, y: 2), CGPoint(x: x, y: e.y), e], arrow: true)) }
+        if let icon = r("menuIcon") {
+            // Both menu-bar tips start under the drawn icon's highlight and share its lane.
+            let x = icon.midX.rounded() + 0.5
+            let top = CGPoint(x: x, y: icon.midY + 10)
+            for id in ["icon1", "icon2"] {
+                if let e = end(id) { out.append(Route(points: [top, CGPoint(x: x, y: e.y), e])) }
+            }
         }
         if let dash = r("dash"), let e = end("dash") {
             let lx = dash.midX.rounded() + 0.5

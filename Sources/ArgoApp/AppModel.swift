@@ -40,8 +40,6 @@ final class AppModel {
     var launchAtLoginChoice = true
     /// The connection's host, for the menu.
     var connectionHost: String?
-    /// The menu-bar icon's centre, in points from the window's left edge (tips lines aim there).
-    var menuIconX: CGFloat?
     /// Applies the result step's Launch at Login choice (set by AppDelegate; nil in fake runs).
     @ObservationIgnored var applyLaunchAtLogin: ((Bool) -> Void)?
     /// Setup opened from the menu was cancelled: the list goes on as it was.

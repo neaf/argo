@@ -346,19 +346,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             panel.hasShadow = !quiet
         }
         panel.invalidateShadow()
-        if model.tips != nil {
-            let x = menuIconX()
-            if model.menuIconX != x { model.menuIconX = x }
-        }
-    }
-
-    /// The menu-bar icon's centre from the open window's left edge, so the tips card's lines
-    /// stop under it (nil when the icon is not on the window's screen).
-    private func menuIconX() -> CGFloat? {
-        guard let icon = statusItem.button?.window?.frame, let anchor = panel.anchor,
-              icon.minX >= (panel.screen?.frame.minX ?? -.infinity), icon.maxX <= (panel.screen?.frame.maxX ?? .infinity)
-        else { return nil }
-        return icon.midX - (anchor.x - Theme.width)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -404,7 +391,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func showTips() {
-        model.menuIconX = menuIconX()
         model.showTips()
         if !panel.isVisible { panel.orderFrontRegardless() }
     }

@@ -90,7 +90,6 @@ enum RenderCommand {
         out(tips, "tips", false)
         let tipsMenu = AppModel(source: FakeSource(scenario: .busy, arrivalsEvery: 3600))
         tipsMenu.debugSet(tips: .fromMenu)
-        tipsMenu.menuIconX = 300
         out(tipsMenu, "tips-menu", false)
         let tipsEmpty = AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600))
         tipsEmpty.debugSet(tips: .afterSetup)
