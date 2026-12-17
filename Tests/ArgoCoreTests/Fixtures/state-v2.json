@@ -1,0 +1,49 @@
+{
+  "addressed" : {
+    "CFAKE01:1765900000.000100" : 1765900000
+  },
+  "dmAddressedUpTo" : {
+    "DFAKE02" : "1765890000.000200"
+  },
+  "openItems" : [
+    {
+      "authorId" : "UFAKE02",
+      "authorName" : "Maya Okafor",
+      "channelId" : "DFAKE01",
+      "date" : 1765910000.5,
+      "kind" : "dm",
+      "participantIds" : [
+
+      ],
+      "participants" : [
+
+      ],
+      "permalink" : "https:\/\/northwind.slack.example\/archives\/DFAKE01\/p1765910000000300",
+      "text" : "Can you look at the *draft* before noon?",
+      "ts" : "1765910000.000300"
+    },
+    {
+      "authorId" : "UFAKE03",
+      "authorName" : "Leo Brandt",
+      "channelId" : "CFAKE01",
+      "channelName" : "#launch",
+      "date" : 1765920000,
+      "kind" : "threadMention",
+      "participantIds" : [
+
+      ],
+      "participants" : [
+
+      ],
+      "permalink" : "https:\/\/northwind.slack.example\/archives\/CFAKE01\/p1765920000000400?thread_ts=1765919000.000100",
+      "text" : "<@UFAKE01> the numbers are in",
+      "threadTs" : "1765919000.000100",
+      "ts" : "1765920000.000400"
+    }
+  ],
+  "selfId" : "UFAKE01",
+  "selfName" : "Ada Quill",
+  "teamId" : "TFAKE01",
+  "version" : 2,
+  "watermark" : 1765920100
+}

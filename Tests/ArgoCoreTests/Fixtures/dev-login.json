@@ -1,0 +1,1 @@
+{"clientId":"client-fake-1","redirectURI":"http:\/\/127.0.0.1:53682\/callback","tokenEndpoint":"https:\/\/auth.northwind.example\/oauth\/token","accessToken":"access-fake","refreshToken":"refresh-fake","expiresAt":787708800,"resource":"https:\/\/mcp-gateway.northwind.example\/mcp"}

@@ -104,7 +104,7 @@ final class StubFetcher: ItemFetching, @unchecked Sendable {
     func makeSource(_ fetcher: StubFetcher) -> (LiveSource, URL) {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("argo-test-\(UUID().uuidString)/state.json")
         let source = LiveSource(fetcher: fetcher, store: Store(url: url),
-                                whoami: { ("U1", "Ada Quill") }, login: {})
+                                whoami: { ("U1", "Ada Quill") }, login: {}, openURL: { _ in })
         return (source, url)
     }
 

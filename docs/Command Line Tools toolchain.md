@@ -46,4 +46,17 @@ The Command Line Tools ship these compiler plugins in `/Library/Developer/Comman
 - Symptom: a script stops with `unbound variable` at `"${a[@]}"`.
 - Cause: bash 3.2 treats an empty array as unset under `set -u`.
 - Workaround: expand with `${a[@]+"${a[@]}"}`, which gives nothing for an empty array and keeps each element whole otherwise.
-- Code: `scripts/check.sh` (`TESTING_FLAGS`) still expands `"${TESTING_FLAGS[@]}"` plainly and fails when the testing plugin folder is missing. Source: `/bin/bash -c 'set -u; a=(); echo "${a[@]}"'` prints `a[@]: unbound variable`; the workaround form was run under `/bin/bash` 3.2 with an empty and a two-element array.
+- Code: `scripts/check.sh` (`TESTING_FLAGS`). Source: `/bin/bash -c 'set -u; a=(); echo "${a[@]}"'` prints `a[@]: unbound variable`; the workaround form was run under `/bin/bash` 3.2 with an empty and a two-element array.
+
+## Build scripts
+
+All run from the repository root and write only under `build/` and `.build/`.
+
+| Command | What it does | Prints |
+|---|---|---|
+| `scripts/check.sh` | refuses tests that name the real login, data folder or browser (`LoginStorage`, `KeychainCredentialStore(`, `Store()` or `ConnectionStore()` without a URL, `defaultURL`, `defaultDirectory`, `Gateway.openInBrowser`, `ArgoPaths.live`); then debug build and `swift test`; logs in `.build/check-build.log`, `.build/check-test.log` | one `PASS` or `FAIL` line, then the offending lines or failing tests |
+| `scripts/bundle.sh [--shared] [-v]` | release build, proves each binary's login storage with `--login-storage`, assembles and signs the app next to `build/Argo.app` and replaces it only once signed, signs `argo-probe` | the storage line and the app path |
+| `scripts/bundle.sh --out <dir>` | the same build in `<dir>/.build`, app at `<dir>/Argo.app`, signed ad hoc; `build/`, `.build/release` and the probes stay as they are | as above |
+| `scripts/render-check.sh [--update]` | `bundle.sh --out .build/verify`, then `Argo --render-png .build/render`, then compares each PNG's name and pixel size with `Tests/render-sizes.txt`; `--update` rewrites that file | `render OK <n> states` or the differing lines |
+
+Pixel sizes are those of the build Mac's renders; another Mac may render other sizes, and `--update` records its own. The `--out` bundle is for checks: being signed ad hoc, it gets a Keychain prompt in a shared build ([Keychain and code signing](Keychain%20and%20code%20signing.md) "Access prompts and signing identity").

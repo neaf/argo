@@ -9,6 +9,28 @@ func fixture(_ name: String) throws -> String {
     return try String(contentsOf: url, encoding: .utf8)
 }
 
+/// A fixture file's bytes, for any extension.
+func fixtureData(_ name: String, _ ext: String) throws -> Data {
+    let url = try #require(Bundle.module.url(forResource: name, withExtension: ext, subdirectory: "Fixtures"))
+    return try Data(contentsOf: url)
+}
+
+/// A fresh folder under the system temp directory. Tests build every file path from one, never
+/// from the real Application Support folder, and end with `defer { dir.remove() }` (explicit,
+/// because Swift may end a value's lifetime before the end of its scope).
+struct TempDir: Sendable {
+    let url: URL
+
+    init(_ label: String = "argo-test") {
+        url = FileManager.default.temporaryDirectory.appendingPathComponent("\(label)-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+
+    func file(_ name: String) -> URL { url.appendingPathComponent(name) }
+
+    func remove() { try? FileManager.default.removeItem(at: url) }
+}
+
 let fixtureSelfId = "UWK1DEGZD8P"
 
 /// Wraps a `results` markdown string the way the gateway does.

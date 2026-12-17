@@ -6,6 +6,7 @@ import Foundation
 let usage = """
     usage: argo-probe [--gateway <address>] login | whoami | fetch [--since <unix ts>] [-v] | logout
            argo-probe [--gateway <address>] tools <search script> | read <slack tool> '<json args>'
+           argo-probe --login-storage    prints where this build keeps the login: file or keychain
     The gateway is the one Argo's setup saved, unless --gateway names another.
     """
 
@@ -26,6 +27,11 @@ func fail(_ message: String) -> Never {
 }
 
 var args = Array(CommandLine.arguments.dropFirst())
+// Read by `scripts/bundle.sh` before anything else, so it reads no saved file.
+if args.contains("--login-storage") {
+    print(LoginStorage.kindName)
+    exit(0)
+}
 var endpoint = ConnectionStore().load()?.endpoint
 if let i = args.firstIndex(of: "--gateway") {
     guard i + 1 < args.count, let url = GatewayAddress.parse(args[i + 1]) else { fail("--gateway needs an address") }

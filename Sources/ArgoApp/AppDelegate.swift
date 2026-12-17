@@ -98,6 +98,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = ProcessInfo.processInfo.arguments
+        // Read by `scripts/bundle.sh` to prove the build's login storage; touches nothing.
+        if args.contains("--login-storage") {
+            print(LoginStorage.kindName)
+            exit(0)
+        }
         if let i = args.firstIndex(of: "--render-png"), args.indices.contains(i + 1) {
             RenderCommand.run(into: args[i + 1])
             exit(0)
@@ -117,11 +122,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         } else if let connection = connections.loadOrMigrate(credentials: { try? LoginStorage.store.load() }) {
             // Set up before (or a login from a build without setup): the list starts at once, and
-            // a login that stopped working opens the sign-in by itself (R14).
+            // a login that stopped working opens the sign-in by itself.
             model = AppModel(source: IdleSource())
             startList(connection)
         } else {
-            // First open: no sign-in opens by itself until setup has a connection (R14, R21).
+            // First open: no sign-in opens by itself until setup has a connection.
             model = AppModel(source: IdleSource())
             beginSetup(isChange: false)
         }
@@ -202,7 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Pin to where the user dragged the header last, or else to the top-right of the main screen
-    /// (the one with the menu bar), as in the prototype. A saved spot on a screen that is gone
+    /// (the one with the menu bar). A saved spot on a screen that is gone
     /// falls back to the default.
     private func dock() {
         guard let main = NSScreen.screens.first else { return }

@@ -32,8 +32,10 @@ public actor AvatarCache {
     private let now: @Sendable () -> Date
     private var index: [String: Entry]
 
-    public init(directory: URL = AvatarCache.defaultDirectory, lookup: @escaping Lookup,
-                transport: HTTPTransport = URLSessionTransport(), now: @escaping @Sendable () -> Date = Date.init) {
+    /// `directory` and `transport` have no defaults, so a test that leaves one out does not
+    /// compile instead of writing the real folder or downloading.
+    public init(directory: URL, lookup: @escaping Lookup,
+                transport: HTTPTransport, now: @escaping @Sendable () -> Date = Date.init) {
         self.directory = directory
         self.lookup = lookup
         self.transport = transport

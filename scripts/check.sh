@@ -5,6 +5,15 @@ set -u
 cd "$(dirname "$0")/.."
 mkdir -p .build
 
+# Tests must never reach the real login, Keychain, data folder or browser: they build every path
+# from a temp folder and pass stub openers. These names in Tests/ mean a test does not.
+sandbox='ArgoPaths\.live|LoginStorage|KeychainCredentialStore\(|(^|[^A-Za-z0-9_])Store\(\)|(^|[^A-Za-z0-9_])ConnectionStore\(\)|defaultURL|defaultDirectory|Gateway\.openInBrowser'
+if offending=$(grep -rnE "$sandbox" Tests --include='*.swift'); then
+    echo "FAIL sandbox: tests name the real login, data folder or browser"
+    echo "$offending"
+    exit 1
+fi
+
 if ! swift build >.build/check-build.log 2>&1; then
     errors=$(grep -c "error:" .build/check-build.log)
     echo "FAIL build: $errors errors"
@@ -12,13 +21,15 @@ if ! swift build >.build/check-build.log 2>&1; then
     exit 1
 fi
 
-# Command Line Tools ship swift-testing but SwiftPM does not find its macro plugin without Xcode.
+# Command Line Tools ship swift-testing but SwiftPM does not find its macro plugin without Xcode
+# (docs/Command Line Tools toolchain.md). An empty array is expanded with the `+` form: bash 3.2
+# treats it as unset under `set -u` ("Empty array under `set -u`").
 CLT=$(xcode-select -p)
 TESTING_FLAGS=()
 if [ -d "$CLT/usr/lib/swift/host/plugins/testing" ]; then
     TESTING_FLAGS=(-Xswiftc -plugin-path -Xswiftc "$CLT/usr/lib/swift/host/plugins/testing")
 fi
-swift test "${TESTING_FLAGS[@]}" >.build/check-test.log 2>&1
+swift test ${TESTING_FLAGS[@]+"${TESTING_FLAGS[@]}"} >.build/check-test.log 2>&1
 status=$?
 # swift-testing: '✘ Test name() recorded an issue' / 'failed after'; XCTest: "Test Case '...' failed".
 failing=$(grep -E "✘ Test .*(failed|recorded an issue)|Test Case '.*' failed" .build/check-test.log | grep -v "✘ Test run with" \

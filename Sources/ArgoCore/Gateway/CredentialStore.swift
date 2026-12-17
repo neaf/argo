@@ -121,16 +121,13 @@ public struct FileCredentialStore: CredentialStore {
     }
 }
 
-/// Where this build keeps the login, fixed at build time. `scripts/bundle.sh` (a dev build) and
-/// debug builds define `ARGO_DEV_LOGIN_FILE` and use the file; `scripts/bundle.sh --shared`
-/// does not, and checks that the binary holds no file path. A dev build never reads the keychain:
-/// that read would prompt.
+/// Where this build keeps the login, fixed at build time by `ARGO_DEV_LOGIN_FILE` (see
+/// `docs/Keychain and code signing.md` "Choosing the storage at build time"). A dev build never
+/// reads the keychain: that read would prompt.
 public enum LoginStorage {
     #if ARGO_DEV_LOGIN_FILE
     public static let usesFile = true
     public static var store: CredentialStore {
-        // Longer than 15 bytes on purpose: stored as plain text in the binary, which is what
-        // `bundle.sh --shared` looks for.
         FileCredentialStore(url: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Argo/dev-login.json"))
     }
@@ -138,6 +135,10 @@ public enum LoginStorage {
     public static let usesFile = false
     public static var store: CredentialStore { KeychainCredentialStore() }
     #endif
+
+    /// `file` or `keychain`: what `--login-storage` prints, so `scripts/bundle.sh` can prove the
+    /// storage of each binary it built.
+    public static var kindName: String { usesFile ? "file" : "keychain" }
 }
 
 /// For tests and `--fake` runs.

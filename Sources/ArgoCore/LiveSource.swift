@@ -46,19 +46,22 @@ import Foundation
         let slack = gateway.slack
         let auth = gateway.auth
         // Photos come from public URLs: plain session, no gateway token.
-        let avatars = AvatarCache(lookup: { ids in try await slack.avatarURLs(for: ids) })
+        let avatars = AvatarCache(directory: AvatarCache.defaultDirectory,
+                                  lookup: { ids in try await slack.avatarURLs(for: ids) },
+                                  transport: URLSessionTransport())
         self.init(gateway: gateway, fetcher: slack, store: store, signedIn: gateway.hasCredentials,
                   whoami: { try await slack.whoami() },
                   login: { try await auth.login(openBrowser: Gateway.openInBrowser) },
-                  avatars: avatars, readTeamId: { host in SlackLinks.readTeamId(permalinkHost: host) },
+                  openURL: Gateway.openInBrowser, avatars: avatars, readTeamId: { host in SlackLinks.readTeamId(permalinkHost: host) },
                   autoSignIn: true)
     }
 
-    /// Test seam: any fetcher, identity, login, URL opener and avatar cache.
+    /// Test seam: any fetcher, identity, login, URL opener and avatar cache. `openURL` has no
+    /// default, so a test that leaves it out does not compile instead of opening a browser.
     public init(gateway: Gateway? = nil, fetcher: ItemFetching, store: Store, signedIn: Bool = true,
                 whoami: @escaping @Sendable () async throws -> (id: String, name: String),
                 login: @escaping @Sendable () async throws -> Void,
-                openURL: @escaping @Sendable (URL) -> Void = Gateway.openInBrowser,
+                openURL: @escaping @Sendable (URL) -> Void,
                 avatars: AvatarCache? = nil,
                 readTeamId: @escaping @Sendable (_ permalinkHost: String?) -> String? = { _ in nil },
                 autoSignIn: Bool = false) {

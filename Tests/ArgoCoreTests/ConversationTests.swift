@@ -126,7 +126,8 @@ func dm(_ ts: Double, channel: String = "D1", author: String = "U2", name: Strin
         fetcher.result = [dm(10), dm(20), item(15)]
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("argo-test-\(UUID().uuidString)/state.json")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let source = LiveSource(fetcher: fetcher, store: Store(url: url), whoami: { ("U1", "Ada Quill") }, login: {})
+        let source = LiveSource(fetcher: fetcher, store: Store(url: url), whoami: { ("U1", "Ada Quill") }, login: {},
+                                openURL: { _ in })
         try await source.pollOnce()
         #expect(source.rows.map(\.id) == ["dm:D1", item(15).id])
         source.markAddressed("dm:D1")

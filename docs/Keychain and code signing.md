@@ -38,7 +38,7 @@ The item, like the file below, holds one login, whatever the gateway; `resource`
 
 The local certificate is self-signed and untrusted. `security find-identity -p codesigning` lists it with `CSSMERR_TP_NOT_TRUSTED`, and `codesign` still signs with it. With `-v` (valid identities only) the list hides it, so the script runs without `-v`. Source: command output on the build Mac.
 
-`argo-probe` is signed with the same identity and the identifier `dev.argo.probe`, so it gets its own entry in the item's access list. Code: `scripts/bundle.sh`.
+`argo-probe` is signed with the same identity and the identifier `dev.argo.probe`, so it gets its own entry in the item's access list. `bundle.sh --out <dir>` signs its app ad hoc and leaves the probes as they are. Code: `scripts/bundle.sh`.
 
 ## The private login file
 
@@ -48,18 +48,20 @@ Development builds keep the login in `~/Library/Application Support/Argo/dev-log
 |---|---|
 | Folder | `~/Library/Application Support/Argo/`, mode 0700, set again on every write |
 | File | mode 0600 from creation: a temporary file `.dev-login.json.<uuid>` is created 0600 with the data, then renamed over the old file |
-| Content | the same JSON as the Keychain item |
+| Content | the same JSON as the Keychain item: one login, `expiresAt` in `JSONEncoder`'s default date form (seconds since 1 January 2001, not since 1970 as in `state.json`); pinned by `Tests/ArgoCoreTests/FormatTests.swift` |
 
 ## Choosing the storage at build time
 
-The compile flag `ARGO_DEV_LOGIN_FILE` selects the file; without it the build uses the Keychain. Code: `Sources/ArgoCore/Gateway/CredentialStore.swift` `LoginStorage`.
+The compile flag `ARGO_DEV_LOGIN_FILE` selects the file; without it the build uses the Keychain. `Package.swift` alone sets the flag, from the environment variable `ARGO_LOGIN_STORAGE`. Code: `Package.swift` `loginFile`; `Sources/ArgoCore/Gateway/CredentialStore.swift` `LoginStorage`.
 
-| Build | Flag | Storage |
+| Build | `ARGO_LOGIN_STORAGE` | Storage |
 |---|---|---|
-| `swift build` (debug) | set by `Package.swift` for the debug configuration | file |
-| `scripts/bundle.sh` | passed as `-Xswiftc -DARGO_DEV_LOGIN_FILE` | file |
-| `scripts/bundle.sh --shared` | not passed | Keychain |
+| `swift build` (debug) | not set | file |
+| `swift build -c release` | not set | Keychain |
+| `scripts/bundle.sh` | `file` | file |
+| `scripts/bundle.sh --shared` | `keychain` | Keychain |
+| any build | another value | the manifest stops with an error |
 
-`bundle.sh` checks each built binary (app and probe) for the string `Argo/dev-login.json`: a shared build that holds it, or a dev build that lacks it, stops the script. The path string only appears in a binary built with the flag; `strings .build/debug/Argo` shows it in a debug build.
+SwiftPM evaluates the manifest again when the variable changes, so switching between a dev and a shared build rebuilds with the right flag. Source: a scripted check (release build with `file`, then `keychain`, then unset, then `file` again; `argo-probe --login-storage` printed `file`, `keychain`, `keychain`, `file`).
 
-Swift stores a string literal of 15 UTF-8 bytes or fewer inline in the code rather than as text in the binary, so a shorter marker would not show up to `grep`. This is Swift's small-string form on 64-bit platforms; that it decides what `grep` finds here is `unverified` (check: `strings` on a build with a 15-byte marker).
+`Argo --login-storage` and `argo-probe --login-storage` print `file` or `keychain` and exit before reading any file. `bundle.sh` runs both on the binaries it built, and stops when either names the other storage. Code: `Sources/ArgoApp/AppDelegate.swift` `applicationDidFinishLaunching`; `Sources/argo-probe/main.swift`.
