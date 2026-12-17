@@ -75,6 +75,7 @@ struct HeaderBar<Trailing: View>: View {
                 Text("Argo")
                     .font(Theme.ui(13, .bold))
                     .kerning(0.26)
+                    .offset(y: -2)  // sits optically centred on the mark (user, 2026-12-17)
                 Spacer(minLength: 0)
             }
             trailing
