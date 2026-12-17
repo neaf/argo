@@ -133,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated { self?.dock() }
         }
         ToggleBench.fromArguments(args)?.run(window: panel) { [weak self] in self?.toggleWindow() }
+        HeightBench.fromArguments(args)?.run(window: panel, model: model)
     }
 
     // MARK: Connection and setup
@@ -263,13 +264,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func fit(_ size: CGSize) {
+        HeightBench.current?.noteFit(size)
         let s = NSSize(width: ceil(size.width), height: ceil(size.height))
         let leading = false  // every state hugs the top-right anchor: the bar folds to the right
-        guard s.width > 0, s.height > 0, s != panel.frame.size || leading != panel.pinsLeading else { return }
+        guard s.width > 0, s.height > 0,
+              s != panel.frame.size || leading != panel.pinsLeading || heightAnimator.isRunning else { return }
         panel.pinsLeading = leading
-        panel.setFrame(NSRect(origin: panel.frame.origin, size: s), display: true)
-        panel.invalidateShadow()
+        // A row change, undo, arrival or the toast leaving glides with the rows; folding,
+        // unfolding and anything under Reduce Motion resize at once.
+        heightAnimator.resize(to: s, motion: model.recentHeightMotion)
     }
+
+    private lazy var heightAnimator = PanelHeightAnimator(panel: panel)
 
     // MARK: Status item
 

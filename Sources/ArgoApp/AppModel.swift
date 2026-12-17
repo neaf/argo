@@ -147,7 +147,7 @@ final class AppModel {
         if arrived.isEmpty {
             rows = incoming
         } else {
-            withAnimation(motion(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.35))) { rows = incoming }
+            withAnimation(motion(.arrival)) { rows = incoming }
             fresh.merge(arrived) { $1 }
             unseen.append(contentsOf: arrived.keys.filter { !unseen.contains($0) })
             sightToken += 1
@@ -168,7 +168,7 @@ final class AppModel {
     func markAddressed(_ id: DisplayRow.ID) {
         guard let row = rows.first(where: { $0.id == id }) else { return }
         lastAddressed = id
-        withAnimation(motion(.easeOut(duration: 0.22))) {
+        withAnimation(motion(.rowChange)) {
             source.markAddressed(id)
             showToast("Marked addressed: \(RowLabels.name(row))", canUndo: true)
         }
@@ -178,7 +178,7 @@ final class AppModel {
         guard undoPending, let id = lastAddressed else { return }
         restoring = id
         lastAddressed = nil
-        withAnimation(motion(.easeOut(duration: 0.22))) {
+        withAnimation(motion(.rowChange)) {
             source.undoLastAddressed()
             let name = rows.first(where: { $0.id == id }).map(RowLabels.name) ?? "the message"
             showToast("Back in the list: \(name)", canUndo: false)
@@ -284,12 +284,29 @@ final class AppModel {
         toastTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(canUndo ? 6 : 2.6))
             guard !Task.isCancelled, let self else { return }
-            withAnimation(self.motion(.easeOut(duration: 0.2))) { self.toast = nil }
+            withAnimation(self.motion(.toastOut)) { self.toast = nil }
         }
     }
 
-    private func motion(_ animation: Animation) -> Animation? {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : animation
+    /// The SwiftUI animation for a change that can resize the window, or nil with Reduce Motion.
+    /// It is kept as `heightMotion`, so the list's height and the panel follow the same curve.
+    private func motion(_ m: Motion) -> Animation? {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            heightMotion = nil
+            return nil
+        }
+        heightMotion = (m, CACurrentMediaTime())
+        return m.animation
+    }
+
+    /// The last animated change that can resize the window, and when it started.
+    @ObservationIgnored private var heightMotion: (motion: Motion, start: CFTimeInterval)?
+
+    /// The motion a height change measured now belongs to: one started in the last few frames
+    /// (the list and the window measure their new height a frame or two after the change).
+    var recentHeightMotion: Motion? {
+        guard let (m, start) = heightMotion, CACurrentMediaTime() - start < 0.1 else { return nil }
+        return m
     }
 
     // MARK: Offscreen rendering

@@ -40,7 +40,9 @@ struct ItemList: View {
                 }
                 .onPreferenceChange(ContentHeight.self) { value in
                     MainActor.assumeIsolated {
-                        contentHeight = value
+                        // Measured a frame after the rows changed, so outside their animation:
+                        // the list's height takes the same curve, and the panel follows it.
+                        withAnimation(model.recentHeightMotion?.animation) { contentHeight = value }
                         model.listContentHeight = value
                     }
                 }
