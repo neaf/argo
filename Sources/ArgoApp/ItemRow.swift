@@ -6,6 +6,9 @@ import SwiftUI
 struct ItemRow: View {
     let row: DisplayRow
     let model: AppModel
+    /// Parsed when the message reached the list (`AppModel.preview(for:)`), never here.
+    let preview: MessagePreview
+    let arrival: ListPresenter.Arrival?
     let isLast: Bool
     let onOpen: () -> Void
     let onDone: () -> Void
@@ -14,19 +17,25 @@ struct ItemRow: View {
     @ViewState private var hovering = false
     @ViewState private var washOn: Bool
     @ViewState private var tagOn: Bool
-    private let parsed: SlackText.Parsed
 
-    init(row: DisplayRow, model: AppModel, fresh: AppModel.Fresh?, isLast: Bool,
+    init(row: DisplayRow, model: AppModel, preview: MessagePreview, arrival: ListPresenter.Arrival?, isLast: Bool,
          onOpen: @escaping () -> Void, onDone: @escaping () -> Void) {
         self.row = row
         self.model = model
+        self.preview = preview
+        self.arrival = arrival
         self.isLast = isLast
         self.onOpen = onOpen
         self.onDone = onDone
-        self.parsed = SlackText.parse(row.last.text)
-        _washOn = State(initialValue: fresh != nil)
-        _tagOn = State(initialValue: fresh != nil)
+        // Used only when SwiftUI first creates the row; a later arrival of the same row replays
+        // through `replay` (docs/SwiftUI rendering.md "View state").
+        _washOn = State(initialValue: arrival != nil)
+        _tagOn = State(initialValue: arrival != nil)
     }
+
+    /// Under Reduce Motion the marks show while the arrival lasts and drop at its end, unanimated.
+    private var washShown: Bool { reduceMotion ? arrival != nil : washOn }
+    private var tagShown: Bool { reduceMotion ? arrival != nil : tagOn }
 
     var body: some View {
         let name = RowLabels.name(row)
@@ -40,7 +49,7 @@ struct ItemRow: View {
                             .font(Theme.ui(13, .semibold))
                             .lineLimit(1)
                             .truncationMode(.tail)
-                        if tagOn { NewTag().transition(.opacity) }
+                        if tagShown { NewTag().transition(.opacity) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Text(RowLabels.age(row.oldest, now: model.now))
@@ -72,8 +81,8 @@ struct ItemRow: View {
                 }
                 .frame(height: 15)
                 .padding(.top, 3)
-                if !parsed.preview.characters.isEmpty || row.isGroup {
-                    preview
+                if !preview.isEmpty {
+                    previewText
                         .font(Theme.ui(12.5))
                         .lineSpacing(2.2)
                         .lineLimit(2)
@@ -81,7 +90,7 @@ struct ItemRow: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 7)
                 }
-                if let code = parsed.code {
+                if let code = preview.snippet {
                     Snippet(code: code)
                         .padding(.top, 7)
                 }
@@ -112,7 +121,7 @@ struct ItemRow: View {
         .background {
             ZStack {
                 Theme.hover.opacity(hovering ? 1 : 0)
-                Theme.ink.opacity(washOn ? 0.09 : 0)
+                Theme.ink.opacity(washShown ? 0.09 : 0)
             }
         }
         .overlay(alignment: .bottom) {
@@ -121,8 +130,11 @@ struct ItemRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onAppear(perform: settle)
+        .onChange(of: arrival?.generation) { _, generation in
+            if generation != nil { replay() }
+        }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityText(name))
+        .accessibilityLabel(RowLabels.accessibility(row, now: model.now))
         .accessibilityAction(named: "Open in Slack", onOpen)
         .accessibilityAction(named: "Mark addressed", onDone)
     }
@@ -140,26 +152,43 @@ struct ItemRow: View {
         }
     }
 
-    private var preview: Text {
-        let body = Text(parsed.preview)
-        guard row.isGroup else { return body }
-        return Text("\(RowLabels.firstName(row.last.authorName)): ").fontWeight(.semibold) + body
-    }
-
-    private func accessibilityText(_ name: String) -> String {
-        let msgs = row.count > 1 ? ", \(row.count) messages" : ""
-        return "\(RowLabels.kindName(row.kind)) from \(name)\(msgs), waiting \(RowLabels.age(row.oldest, now: model.now))"
-    }
-
-    /// Arrival: the wash holds, then fades by ~5 s; the "New" tag fades out at the end.
-    private func settle() {
-        guard washOn || tagOn else { return }
-        if reduceMotion {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { washOn = false; tagOn = false }
-            return
+    /// The preview's runs, styled: mentions bold, inline code in mono on the panel tint.
+    private var previewText: Text {
+        var body = AttributedString()
+        for run in preview.runs {
+            var part = AttributedString(run.text)
+            switch run {
+            case .plain: break
+            case .mention: part.font = Theme.ui(12.5, .bold)
+            case .code:
+                part.font = Theme.mono(11.5)
+                part.backgroundColor = Theme.panel2
+            }
+            body += part
         }
+        guard let prefix = RowLabels.previewPrefix(row, preview: preview) else { return Text(body) }
+        return Text(prefix).fontWeight(.semibold) + Text(body)
+    }
+
+    /// Arrival: the wash holds, then fades by 5 s; the "New" tag fades out at the end. Under
+    /// Reduce Motion the presenter's deadline drops both (`washShown`).
+    private func settle() {
+        guard !reduceMotion, washOn || tagOn else { return }
         withAnimation(.easeInOut(duration: 2.5).delay(2.5)) { washOn = false }
         withAnimation(.easeOut(duration: 1).delay(4)) { tagOn = false }
+    }
+
+    /// Another arrival of a row already shown: light it again at once, then fade from there in
+    /// the next update (set and faded in one update, SwiftUI would see no change).
+    private func replay() {
+        guard !reduceMotion else { return }
+        var lit = Transaction()
+        lit.disablesAnimations = true
+        withTransaction(lit) {
+            washOn = true
+            tagOn = true
+        }
+        DispatchQueue.main.async { settle() }
     }
 }
 

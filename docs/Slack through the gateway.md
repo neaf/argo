@@ -90,19 +90,23 @@ The search answer is a JSON object inside the tool's text, with string fields `r
 
 ### Message markup
 
-A hit's text is Slack's message markup, not rendered text. Source: fixtures; [Slack message formatting](https://docs.slack.dev/messaging/formatting-message-text). Code: `Sources/ArgoApp/ItemText.swift` `SlackText.parse`.
+A hit's text is Slack's message markup, not rendered text. Source: fixtures; [Slack message formatting](https://docs.slack.dev/messaging/formatting-message-text). Code: `Sources/ArgoCore/Presentation/TextPreview.swift` `TextPreview.parse`; tests in `Tests/ArgoCoreTests/TextPreviewTests.swift`.
 
-| Markup | Meaning |
-|---|---|
-| `<@U…\|Name>` | user mention; the name part may be missing |
-| `<#C…\|name>` | channel link |
-| `<!here>`, `<!channel>`, `<!everyone>` | broadcast mentions |
-| `<!subteam^S…\|@handle>` | user group mention; the handle part is often missing |
-| `<https://…\|label>` | link with a label |
-| `&lt;`, `&gt;`, `&amp;` | escaped `<`, `>`, `&` |
-| `*bold*` | bold |
-| triple backticks | code block |
-| single backticks | inline code |
+| Markup | Meaning | Argo's preview |
+|---|---|---|
+| `<@U…\|Name>` | user mention; the name part may be missing | bold `@Name`, `@someone` without a name |
+| `<#C…\|name>` | channel link | `#name` |
+| `<!here>`, `<!channel>`, `<!everyone>` | broadcast mentions | bold `@here` |
+| `<!subteam^S…\|@handle>` | user group mention; the handle part is often missing | bold `@handle`, `@group` without one |
+| `<!date^<unix>^<format>\|fallback>` | a date shown in the reader's time zone; the part after `\|` is the text for clients that cannot format it | the fallback, plain |
+| `<https://…\|label>` | link with a label | the label, else the address |
+| `&lt;`, `&gt;`, `&amp;` | escaped `<`, `>`, `&` | decoded, `&amp;` last |
+| `&quot;`, `&#39;` | `"` and `'` | decoded; whether search results carry them is `unverified` (check: `argo-probe read` on a message with quotes) |
+| `*bold*` | bold | stars removed |
+| triple backticks | code block | the first one is the row's snippet; all are cut from the preview |
+| single backticks | inline code | mono |
+
+A bare `@handle` in the text is bold too, except right after a letter, digit or `.`, `_`, `%`, `+`, `-`: that is an email address (`ana@corp.example`). Previews are parsed once per message id when the message reaches the list (`PreviewCache`), not when a row is drawn.
 
 ### Group DMs
 

@@ -11,6 +11,8 @@ final class FakeSource: ManagedSession {
     private(set) var status: SourceStatus
     var onChange: (() -> Void)?
     let owner: ConnectionOwner
+    /// A problem with the saved list, shown in the banner (offscreen renders).
+    private let problem: UserMessage?
 
     private var state = ListState()
     private var last: AddressedAction?
@@ -23,7 +25,7 @@ final class FakeSource: ManagedSession {
         var lastCheck: Date?
         if case .ok(let date) = status { lastCheck = date }
         return SourceSnapshot(rows: rows, status: status, canSignIn: status == .signedOut, lastCheck: lastCheck,
-                              photos: Self.photos(rows))
+                              photos: Self.photos(rows), problem: problem)
     }
 
     /// Everyone has a drawn portrait except one person, to show the initials fallback.
@@ -39,8 +41,10 @@ final class FakeSource: ManagedSession {
         return Scenario(rawValue: next) ?? .busy
     }
 
-    init(scenario: Scenario, arrivalsEvery seconds: Double = 30, endpoint: URL = FakeSetup.listEndpoint) {
+    init(scenario: Scenario, arrivalsEvery seconds: Double = 30, endpoint: URL = FakeSetup.listEndpoint,
+         problem: UserMessage? = nil) {
         owner = ConnectionOwner(endpoint: endpoint)
+        self.problem = problem
         let now = Date()
         switch scenario {
         case .busy: state.merge(Self.few(now) + Self.more(now))

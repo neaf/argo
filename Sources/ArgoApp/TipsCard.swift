@@ -15,9 +15,9 @@ extension View {
     }
 }
 
-/// The tips card (D-setup-4, R23): five labels, each tied by a thin line to its control, as on
-/// aura's "How to read it". The menu-bar tips point at Argo's icon in a drawn menu bar (the app
-/// can't know where its real icon sits); the others at the header's fold mark and one real row's buttons.
+/// The tips card: five labels, each tied by a thin line to its control. The menu-bar tips point
+/// at Argo's icon in a drawn menu bar (the app can't know where its real icon sits); the others
+/// at the header's fold mark and one real row's buttons.
 struct TipsCard: View {
     let model: AppModel
 
@@ -34,7 +34,7 @@ struct TipsCard: View {
                 .font(Theme.ui(15, .bold))
                 .frame(height: MenuBarSketch.height)
                 .padding(.bottom, 4)
-            // The header first (user, 2026-12-17); the drawn menu bar sits below it so the
+            // The header first; the drawn menu bar sits below it so the
             // header's line and the menu-bar lines never cross.
             Tip(id: "dash", title: "Click the header",
                 text: "Collapses Argo into a small bar. Drag the header to move Argo.", lane: Self.dashLane)
@@ -47,7 +47,8 @@ struct TipsCard: View {
             Tip(id: "icon1", title: "Click the Argo icon", text: "In the menu bar. Collapses or expands this window.",
                 lane: Self.iconLane)
             Tip(id: "icon2", title: "Right-click or Option-click it", text: "Opens the Argo menu.", lane: Self.iconLane)
-            ItemRow(row: model.rows.first ?? Self.sampleRow, model: model, fresh: nil, isLast: true,
+            let row = model.rows.first ?? Self.sampleRow
+            ItemRow(row: row, model: model, preview: model.preview(for: row), arrival: nil, isLast: true,
                     onOpen: {}, onDone: {})
                 .allowsHitTesting(false)  // the row is real, but its buttons do nothing here
                 .tipAnchor("row")
@@ -129,7 +130,7 @@ private struct MenuMark: View {
     }
 }
 
-/// `.tl`: a bold title and a short line, kept left of its line's lane.
+/// A bold title and a short line, kept left of its line's lane.
 private struct Tip: View {
     let id: String
     let title: String

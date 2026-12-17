@@ -68,7 +68,7 @@ final class HeightBench {
                 try? await Task.sleep(for: .milliseconds(150))
             }
             try? await Task.sleep(for: .seconds(1))
-            while model.toast != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            while model.hint != nil { try? await Task.sleep(for: .milliseconds(100)) }
             try? await Task.sleep(for: .milliseconds(500))
             let timer = Timer(timeInterval: 1.0 / 240, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.tick() }
@@ -93,7 +93,7 @@ final class HeightBench {
                 }
             }
             // The hint leaving on its own, recorded from when it goes.
-            while model.toast != nil { try? await Task.sleep(for: .milliseconds(2)) }
+            while model.hint != nil { try? await Task.sleep(for: .milliseconds(2)) }
             content = []
             rules = []
             fits = []

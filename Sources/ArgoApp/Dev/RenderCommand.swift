@@ -15,45 +15,69 @@ enum RenderCommand {
             if render(model, name, hover: hover, into: url) { count += 1 }
         }
 
-        out(AppModel(source: FakeSource(scenario: .few, arrivalsEvery: 3600)), "few")
+        out(model(.few), "few")
 
-        let busy = AppModel(source: FakeSource(scenario: .busy, arrivalsEvery: 3600))
-        if let last = busy.rows.last?.id {
-            busy.debugSet(fresh: [last: .arriving], unseen: [last])
-        }
-        out(busy, "busy")
+        // The last row arrives below the others, out of view.
+        out(model(.busy) { p, s in
+            var before = s
+            before.rows.removeLast()
+            p.apply(before, sourceId: 0, now: Date())
+            p.apply(s, sourceId: 0, now: Date())
+        }, "busy")
 
-        let toast = AppModel(source: FakeSource(scenario: .few, arrivalsEvery: 3600))
-        toast.debugSet(toast: "Marked addressed: Maya Okafor")
-        if let id = toast.rows.first(where: { $0.isGroup })?.id { toast.debugSet(fresh: [id: .updated]) }
-        out(toast, "toast-fresh")
+        // A row marked addressed, while a group conversation already listed gets a message.
+        out(model(.few) { p, s in
+            guard let group = s.rows.firstIndex(where: \.isGroup), s.rows[group].count > 1,
+                  let maya = s.rows.first(where: { RowLabels.name($0) == "Maya Okafor" }) else { return }
+            var before = s
+            let row = s.rows[group]
+            before.rows[group] = DisplayRow(id: row.id, kind: row.kind, messages: Array(row.messages.dropLast()))
+            p.apply(before, sourceId: 0, now: Date())
+            p.apply(s, sourceId: 0, now: Date())
+            p.markSeen([row.id])
+            p.addressed(maya, now: Date())
+        }, "toast-fresh")
 
-        let back = AppModel(source: FakeSource(scenario: .few, arrivalsEvery: 3600))
-        back.debugSet(toast: "Back in the list: Maya Okafor", canUndo: false)
-        out(back, "toast-back")
+        out(model(.few) { p, s in
+            guard let maya = s.rows.first(where: { RowLabels.name($0) == "Maya Okafor" }) else { return }
+            p.addressed(maya, now: Date())
+            _ = p.undo(sourceId: 0, now: Date())
+        }, "toast-back")
 
-        let signedOut = AppModel(source: FakeSource(scenario: .signedout))
-        signedOut.debugSet(lastCheck: Date().addingTimeInterval(-34 * 60))
-        out(signedOut, "signedout")
+        out(model(.signedout) { p, s in
+            var before = s
+            before.lastCheck = Date().addingTimeInterval(-34 * 60)
+            p.apply(before, sourceId: 0, now: Date())
+        }, "signedout")
 
-        let pill = AppModel(source: FakeSource(scenario: .few, arrivalsEvery: 3600))
-        pill.debugSet(fresh: [:], collapsed: true)
-        out(pill, "pill")
+        // A problem with the saved list: the banner over current rows.
+        out(model(FakeSource(scenario: .few, arrivalsEvery: 3600, problem: .saveFailed)), "problem")
 
-        let pillOut = AppModel(source: FakeSource(scenario: .signedout))
-        pillOut.debugSet(fresh: [:], collapsed: true)
-        out(pillOut, "pill-signedout")
+        out(model(.few) { p, _ in p.fold() }, "pill")
+        out(model(.signedout) { p, _ in p.fold() }, "pill-signedout")
 
-        out(AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600)), "empty-bar")
-        out(AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600)), "empty-bar-hover", hover: true)
-
-        let empty = AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600))
-        empty.expand()
-        out(empty, "empty")
+        out(model(.empty), "empty-bar")
+        out(model(.empty), "empty-bar-hover", hover: true)
+        out(model(.empty) { p, _ in p.expand() }, "empty")
 
         renderSetup(out)
 
         print("rendered \(count) PNGs to \(url.path)")
+    }
+
+    /// A model over fake data whose window state `build` sets up through the presenter's own
+    /// calls, on the same source id the model then uses.
+    private static func model(_ scenario: FakeSource.Scenario, tips: AppModel.Tips? = nil,
+                              _ build: (inout ListPresenter, SourceSnapshot) -> Void = { _, _ in }) -> AppModel {
+        model(FakeSource(scenario: scenario, arrivalsEvery: 3600), tips: tips, build)
+    }
+
+    private static func model(_ source: FakeSource, tips: AppModel.Tips? = nil,
+                              _ build: (inout ListPresenter, SourceSnapshot) -> Void = { _, _ in }) -> AppModel {
+        var presenter = ListPresenter()
+        presenter.apply(source.snapshot, sourceId: 0, now: Date())
+        build(&presenter, source.snapshot)
+        return AppModel(source: source, tips: tips, presenter: presenter)
     }
 
     /// Setup's states (`setup-*`) and the tips card, with an invented gateway.
@@ -88,15 +112,9 @@ enum RenderCommand {
         setup("found-lookingback", .init(stage: .found, address: address, host: host, signedInAs: "Sam Keller"))
         setup("change", .init(address: address, isChange: true), source: FakeSource(scenario: .few, arrivalsEvery: 3600))
 
-        let tips = AppModel(source: FakeSource(scenario: .few, arrivalsEvery: 3600))
-        tips.debugSet(tips: .afterSetup)
-        out(tips, "tips", false)
-        let tipsMenu = AppModel(source: FakeSource(scenario: .busy, arrivalsEvery: 3600))
-        tipsMenu.debugSet(tips: .fromMenu)
-        out(tipsMenu, "tips-menu", false)
-        let tipsEmpty = AppModel(source: FakeSource(scenario: .empty, arrivalsEvery: 3600))
-        tipsEmpty.debugSet(tips: .afterSetup)
-        out(tipsEmpty, "tips-empty", false)
+        out(model(.few, tips: .afterSetup), "tips", false)
+        out(model(.busy, tips: .fromMenu), "tips-menu", false)
+        out(model(.empty, tips: .afterSetup), "tips-empty", false)
     }
 
     private static func render(_ model: AppModel, _ name: String, hover: Bool, into dir: URL) -> Bool {

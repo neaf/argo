@@ -66,7 +66,7 @@ struct ItemList: View {
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                 }
-                .animation(.easeOut(duration: 0.2), value: model.unseen)
+                .animation(.easeOut(duration: 0.2), value: model.presenter.unseen)
         }
     }
 
@@ -77,7 +77,7 @@ struct ItemList: View {
         } else {
             // No scroller while the rows fit: during a row's removal the content and the window
             // shrink a frame apart, and a scroller that flashes in narrows every row and
-            // relayouts them (user, 2026-12-17).
+            // relayouts them (docs/SwiftUI rendering.md "Scroller flash on removal").
             ScrollView(.vertical) { rows }
                 .scrollIndicators(contentHeight > model.maxListHeight + 1 ? .automatic : .never)
         }
@@ -86,7 +86,8 @@ struct ItemList: View {
     private var rows: some View {
         VStack(spacing: 0) {
             ForEach(model.rows) { row in
-                ItemRow(row: row, model: model, fresh: model.fresh[row.id],
+                ItemRow(row: row, model: model, preview: model.preview(for: row),
+                        arrival: model.presenter.arrivals[row.id],
                         isLast: row.id == model.rows.last?.id,
                         onOpen: { model.open(row) },
                         onDone: { model.markAddressed(row.id) })
@@ -106,7 +107,7 @@ struct ItemList: View {
 
     private func outOfView(below: Bool) -> [DisplayRow.ID] {
         guard viewport > 0 else { return [] }
-        return model.unseen.filter { id in
+        return model.presenter.unseen.filter { id in
             guard let f = frames[id] else { return false }
             return below ? f.minY > viewport - 12 : f.maxY < 12
         }
@@ -114,7 +115,7 @@ struct ItemList: View {
 
     private func markVisibleSeen() {
         guard viewport > 0 else { return }
-        let seen = model.unseen.filter { id in
+        let seen = model.presenter.unseen.filter { id in
             guard let f = frames[id] else { return false }
             return f.minY <= viewport - 12 && f.maxY >= 12
         }

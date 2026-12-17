@@ -2,7 +2,7 @@
 
 "Open in Slack" opens a message in the Slack desktop app when it can, else the message's https permalink in the browser. The desktop app lands on the message only when the link names the workspace's team id, and the gateway's results never give a team id. Argo reads it from the desktop app's own state file.
 
-Code: `Sources/ArgoCore/SlackDesktop/SlackDesktop.swift` `SlackDesktop`; the app-side opener in `Sources/ArgoApp/ItemText.swift` `SlackLink.open`.
+Code: `Sources/ArgoCore/SlackDesktop/SlackDesktop.swift` `SlackDesktop`; the app-side opener in `Sources/ArgoApp/Shell/SlackOpener.swift` `SlackOpener.open`.
 
 ## Team id from `root-state.json`
 
@@ -35,4 +35,4 @@ Example: `slack://channel?team=T0EXAMPLE&id=C0EXAMPLE&message=1797243332.356739`
 - Symptom: a `slack://channel?id=…&message=…` link brings Slack to the front but does not open the message.
 - Cause: the desktop app needs the team id to find the workspace. Cause inside Slack unknown.
 - Workaround: build the `slack://` link only with a team id and only when an app handles `slack://` (`NSWorkspace.urlForApplication(toOpen:)` on `slack://open`); else open the https permalink.
-- Code: `SlackDesktop.url`; `Sources/ArgoApp/ItemText.swift` `SlackLink.open`. Source: checked by hand with and without the team id.
+- Code: `SlackDesktop.url`; `Sources/ArgoApp/Shell/SlackOpener.swift` `SlackOpener.open`. Source: checked by hand with and without the team id.

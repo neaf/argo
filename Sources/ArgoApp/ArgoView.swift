@@ -112,7 +112,7 @@ struct HeaderBar<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Sightline(on: !model.rows.isEmpty, size: 18, sightToken: model.sightToken)
+            Sightline(on: !model.rows.isEmpty, size: 18, sightToken: model.presenter.sightToken)
             if !compact {
                 Text("Argo")
                     .font(Theme.ui(13, .bold))
@@ -288,7 +288,8 @@ extension View {
 private struct Readout: View {
     let model: AppModel
 
-    private var hinting: Bool { model.toast != nil && !model.toastFading }
+    /// The hint shows until it starts fading; then the readout cross-fades back.
+    private var hinting: Bool { model.hint.map { !$0.fading } ?? false }
 
     var body: some View {
         ZStack {
@@ -341,12 +342,12 @@ private struct Readout: View {
             divider
             // Nothing to undo ("Back in the list"): the last cell stays empty.
             UndoCell(undo: model.undo)
-                .hidden(model.toast?.canUndo != true)
+                .hidden(model.hint?.undo == nil)
         }
     }
 
     private var hintText: Text {
-        let message = model.toast?.message ?? ""
+        let message = model.hint?.message ?? ""
         guard let colon = message.range(of: ": ") else {
             return Text(message).fontWeight(.bold).foregroundStyle(Theme.ink)
         }

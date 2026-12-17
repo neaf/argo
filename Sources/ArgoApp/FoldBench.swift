@@ -90,7 +90,7 @@ final class FoldBench {
                 await record("fold in hint ") { model.collapse() }
                 await record("unfold       ") { model.expand() }
                 // The hint leaves on its own while the empty note is open: the window stays open.
-                while model.toast != nil { try? await Task.sleep(for: .milliseconds(2)) }
+                while model.hint != nil { try? await Task.sleep(for: .milliseconds(2)) }
                 await record("fold         ") { model.collapse() }
             }
             print("bench-fold rows \(model.rows.count)")

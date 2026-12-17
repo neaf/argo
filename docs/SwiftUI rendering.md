@@ -9,7 +9,7 @@ Argo's window content is SwiftUI inside an `NSHostingView`. The same views also 
 - Symptom: an offscreen PNG shows an empty area where the window shows the list or the setup address field.
 - Cause: `ImageRenderer` cannot draw views that SwiftUI backs with AppKit views: `ScrollView` (an `NSScrollView`) and `TextField` (an `NSTextField`).
 - Workaround: an `offscreen` environment value. When set, the list renders the first screenful as a plain clipped `VStack`, and the address field renders as a `Text` with the same content and placeholder.
-- Code: `Sources/ArgoApp/ItemList.swift` `ItemList.scroller`; `Sources/ArgoApp/Views/SetupCard.swift` `AddressField` (its `offscreen` branch); `Sources/ArgoApp/RenderCommand.swift`. That the scroll view draws empty is `unverified` (check: remove the `offscreen` branch and render).
+- Code: `Sources/ArgoApp/ItemList.swift` `ItemList.scroller`; `Sources/ArgoApp/Views/SetupCard.swift` `AddressField` (its `offscreen` branch); `Sources/ArgoApp/Dev/RenderCommand.swift`. That the scroll view draws empty is `unverified` (check: remove the `offscreen` branch and render).
 
 ## Panel height glide
 
@@ -46,7 +46,7 @@ The panel's height glides when rows come and go. AppKit sets the frame on each d
 ## View state
 
 - `@State` is a macro in the current SDK; the Command Line Tools have no SwiftUI macro plugin, so views use the `ViewState` alias of `SwiftUI.State` ([Command Line Tools toolchain](Command%20Line%20Tools%20toolchain.md) "Macro plugins"). Code: `Sources/ArgoApp/Theme.swift` `ViewState`.
-- A `State` initial value passed in `init` (`State(initialValue:)`) is used only when SwiftUI first creates the view; later inits with another value keep the stored one. A row's arrival highlight is seeded this way, so it plays only for a newly created row. Source: [SwiftUI `State` documentation](https://developer.apple.com/documentation/swiftui/state); `unverified` in this app (check: a fake run where an open conversation gets a new message, and watch whether the highlight replays). Code: `Sources/ArgoApp/ItemRow.swift` `ItemRow.init`.
+- A `State` initial value passed in `init` (`State(initialValue:)`) is used only when SwiftUI first creates the view; later inits with another value keep the stored one. A row's arrival highlight is seeded this way, which covers only a newly created row; a row already shown keeps its view, so a conversation that gets another message would not light up again. Workaround: every arrival carries a generation (`ListPresenter.Arrival.generation`), and the row replays its highlight in `onChange` of it. Source: [SwiftUI `State` documentation](https://developer.apple.com/documentation/swiftui/state); test `anUpdatedConversationBumpsItsArrivalGeneration` in `Tests/ArgoCoreTests/PresenterTests.swift` covers the generation; the replay on screen is `unverified` (check: `--fake few`, wait for a message in a listed conversation, and watch the row light up). Code: `Sources/ArgoApp/ItemRow.swift` `ItemRow.init`, `ItemRow.replay`.
 
 ### `onPreferenceChange` isolation
 
