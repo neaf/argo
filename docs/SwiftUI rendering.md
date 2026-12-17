@@ -1,0 +1,60 @@
+# SwiftUI rendering
+
+Argo's window content is SwiftUI inside an `NSHostingView`. The same views also render offscreen to PNG files with `ImageRenderer` (`Argo --render-png <dir>`). This doc lists the SwiftUI behaviour the views work around.
+
+## Offscreen rendering
+
+### `ImageRenderer` skips AppKit-backed views
+
+- Symptom: an offscreen PNG shows an empty area where the window shows the list or the setup address field.
+- Cause: `ImageRenderer` cannot draw views that SwiftUI backs with AppKit views: `ScrollView` (an `NSScrollView`) and `TextField` (an `NSTextField`).
+- Workaround: an `offscreen` environment value. When set, the list renders the first screenful as a plain clipped `VStack`, and the address field renders as a `Text` with the same content and placeholder.
+- Code: `Sources/ArgoApp/ItemList.swift` `ItemList.scroller`; `Sources/ArgoApp/SetupView.swift` (the address field's `offscreen` branch); `Sources/ArgoApp/RenderCommand.swift`. That the scroll view draws empty is `unverified` (check: remove the `offscreen` branch and render).
+
+## Panel height glide
+
+The panel's height glides when rows come and go. AppKit sets the frame on each display-link tick; SwiftUI lays out the content inside.
+
+### The list draws a frame late
+
+- Symptom: while the panel shrinks, the bottom rows are cut for a frame.
+- Cause: SwiftUI draws its frame of the list about one display frame after `CADisplayLink` fires.
+- Workaround: a shrinking panel aims one frame behind (`targetTimestamp - timestamp`, at least 1/120 s); a growing panel leads, over clear pixels.
+- Code: `Sources/ArgoApp/Motion.swift` `PanelHeightAnimator.step`. Source: window-server and layer measurement (see "Measuring drawn content").
+
+### Content laid out at its final height
+
+- Symptom: mid-glide, the status strip at the bottom sits off the panel's bottom edge.
+- Cause: a SwiftUI view laid out at its ideal size ends where its final layout ends, not where the panel's frame is this tick.
+- Workaround: the `PanelFill` layout places the content at the panel's real height and a clear sibling at the content's ideal size; `onGeometryChange` on the sibling gives the size the panel fits to. A `Spacer(minLength: 0)` above the status strip takes the extra height.
+- Code: `Sources/ArgoApp/ArgoView.swift` `PanelFill`, `ArgoWindow`.
+
+### Scroller flash on removal
+
+- Symptom: removing a row makes every row narrow and relayout for a moment.
+- Cause: during a removal the content and the window shrink a frame apart, and the scroll view shows its scroller for that frame, which takes width from the rows.
+- Workaround: `.scrollIndicators(.never)` unless the content is taller than the list's maximum height plus 1 pt.
+- Code: `Sources/ArgoApp/ItemList.swift` `ItemList.scroller`.
+
+## Dragging the panel
+
+- Symptom: dragging the panel by its header jitters or runs away.
+- Cause: the panel moves under the pointer, so `DragGesture`'s translation, measured in the view, feeds back into the move.
+- Workaround: measure the drag with `NSEvent.mouseLocation` (screen points). Under 3 pt of travel is a click.
+- Code: `Sources/ArgoApp/ArgoView.swift` `ClickOrDrag`.
+
+## View state
+
+- `@State` is a macro in the current SDK; the Command Line Tools have no SwiftUI macro plugin, so views use the `ViewState` alias of `SwiftUI.State` ([Command Line Tools toolchain](Command%20Line%20Tools%20toolchain.md) "Macro plugins"). Code: `Sources/ArgoApp/Theme.swift` `ViewState`.
+- A `State` initial value passed in `init` (`State(initialValue:)`) is used only when SwiftUI first creates the view; later inits with another value keep the stored one. A row's arrival highlight is seeded this way, so it plays only for a newly created row. Source: [SwiftUI `State` documentation](https://developer.apple.com/documentation/swiftui/state); `unverified` in this app (check: a fake run where an open conversation gets a new message, and watch whether the highlight replays). Code: `Sources/ArgoApp/ItemRow.swift` `ItemRow.init`.
+
+### `onPreferenceChange` isolation
+
+- Symptom: the compiler rejects main-actor state changes inside `onPreferenceChange`.
+- Cause: in this SDK its closure is not main-actor isolated: `unverified` (check: remove `MainActor.assumeIsolated` and read the compiler diagnostic).
+- Workaround: wrap the closure body in `MainActor.assumeIsolated`.
+- Code: `Sources/ArgoApp/ItemList.swift` `ItemList.body`.
+
+## Measuring drawn content
+
+To see where drawn content ends, walk the window's layer tree and read each layer's `presentation()` (the on-screen value during an animation). Skip layers of class `NSViewBackingLayer`: a SwiftUI view's own backing layer spans the whole window. Source: `Sources/ArgoApp/FoldBench.swift`, `HeightBench.swift`. Window-server frames: [AppKit panel and menu bar](AppKit%20panel%20and%20menu%20bar.md) "Measuring the window".

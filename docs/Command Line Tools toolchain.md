@@ -1,0 +1,49 @@
+# Command Line Tools toolchain
+
+Argo builds with the Command Line Tools alone: no Xcode, no Xcode project. SwiftPM builds and tests; `scripts/bundle.sh` assembles and signs the app; `scripts/check.sh` runs build and tests.
+
+## Build host
+
+| Fact | Value | Source |
+|---|---|---|
+| Toolchain | Apple Swift 6.4 (`swiftlang-6.4.0.34.1`), target `arm64-apple-macosx26.0` | `swift --version` |
+| Developer folder | `/Library/Developer/CommandLineTools` | `xcode-select -p` |
+| Package | tools version 6.0, Swift 6 language mode | `Package.swift` |
+| Deployment target | macOS 14 | `Package.swift` `platforms`; `Resources/Info.plist` `LSMinimumSystemVersion` |
+| Architecture | arm64 only | `swift --version`; no universal build |
+| Shell | `/bin/bash` 3.2.57 | `/bin/bash --version` |
+
+Built and run on macOS 26 only. Running on macOS 14 to 25 is `unverified` (check: launch the bundle on a macOS 14 Mac).
+
+## Macro plugins
+
+The Command Line Tools ship these compiler plugins in `/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/`: `libObservationMacros.dylib`, `libSwiftMacros.dylib` and `testing/libTestingMacros.dylib`. Source: `ls` of that folder.
+
+| Macro | Works | Why |
+|---|---|---|
+| `@Observable` | yes | Observation macros ship |
+| `@Test`, `#expect` (swift-testing) | with a flag | the plugin sits in `testing/`, where SwiftPM does not look without Xcode |
+| SwiftUI's `@State` | no | no SwiftUI macro plugin ships |
+
+### swift-testing macros not found
+
+- Symptom: `swift test` cannot expand `@Test` and `#expect`.
+- Cause: SwiftPM does not find the testing macro plugin outside Xcode. That plain `swift test` fails is `unverified` here (check: run `swift test` without the flag).
+- Workaround: pass `-Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing` when that folder exists.
+- Code: `scripts/check.sh` (`TESTING_FLAGS`).
+
+### No `@State`
+
+- Symptom: `@State` does not compile in a view.
+- Cause: in the current SDK `@State` is a macro, and the SwiftUI macro plugin is missing.
+- Workaround: `typealias ViewState<Value> = SwiftUI.State<Value>`, used as `@ViewState`, reaches the property wrapper directly. The exact compiler error is `unverified` (check: write `@State` in a view and build).
+- Code: `Sources/ArgoApp/Theme.swift` `ViewState`.
+
+## Bash 3.2
+
+### Empty array under `set -u`
+
+- Symptom: a script stops with `unbound variable` at `"${a[@]}"`.
+- Cause: bash 3.2 treats an empty array as unset under `set -u`.
+- Workaround: expand with `${a[@]+"${a[@]}"}`, which gives nothing for an empty array and keeps each element whole otherwise.
+- Code: `scripts/check.sh` (`TESTING_FLAGS`) still expands `"${TESTING_FLAGS[@]}"` plainly and fails when the testing plugin folder is missing. Source: `/bin/bash -c 'set -u; a=(); echo "${a[@]}"'` prints `a[@]: unbound variable`; the workaround form was run under `/bin/bash` 3.2 with an empty and a two-element array.
