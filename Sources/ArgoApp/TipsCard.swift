@@ -30,18 +30,23 @@ struct TipsCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 0) {
-                Text("How to use Argo")
-                    .font(Theme.ui(15, .bold))
-                Spacer(minLength: 12)
+            Text("How to use Argo")
+                .font(Theme.ui(15, .bold))
+                .frame(height: MenuBarSketch.height)
+                .padding(.bottom, 4)
+            // The header first (user, 2026-12-17); the drawn menu bar sits below it so the
+            // header's line and the menu-bar lines never cross.
+            Tip(id: "dash", title: "Click the header",
+                text: "Collapses Argo into a small bar. Drag the header to move Argo.", lane: Self.dashLane)
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
                 MenuBarSketch()
             }
+            .padding(.top, 14)
             .padding(.bottom, 4)
             Tip(id: "icon1", title: "Click the Argo icon", text: "In the menu bar. Collapses or expands this window.",
                 lane: Self.iconLane)
             Tip(id: "icon2", title: "Right-click or Option-click it", text: "Opens the Argo menu.", lane: Self.iconLane)
-            Tip(id: "dash", title: "Click the header",
-                text: "Collapses Argo into a small bar. Drag the header to move Argo.", lane: Self.dashLane)
             ItemRow(row: model.rows.first ?? Self.sampleRow, model: model, fresh: nil, isLast: true,
                     onOpen: {}, onDone: {})
                 .allowsHitTesting(false)  // the row is real, but its buttons do nothing here
