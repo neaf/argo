@@ -79,7 +79,8 @@ struct HeaderBar<Trailing: View>: View {
             }
             trailing
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, 14)
+        .padding(.trailing, 12)
         .frame(width: compact ? nil : Theme.width, height: Self.height)
     }
 }
@@ -166,7 +167,7 @@ private struct Banner: View {
                     .buttonStyle(OutlineButtonStyle())
             }
         }
-        .padding(EdgeInsets(top: 9, leading: 12, bottom: 9, trailing: 10))
+        .padding(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 10))
         .background(Theme.bannerBad)
         .overlay(alignment: .bottom) { Rule() }
     }
@@ -226,7 +227,7 @@ private struct ToastBar: View {
                 .help("Undo (⌘Z)")
             }
         }
-        .padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 8))
+        .padding(EdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 10))
         .frame(minHeight: 38)
         .overlay(alignment: .top) { Rule() }
         .accessibilityElement(children: .contain)
@@ -243,6 +244,7 @@ private struct Readout: View {
                 Lamp(ok: model.statusOK)
                 Text(stateText).fontWeight(.bold).foregroundStyle(Theme.ink)
             }
+            .padding(.leading, 2)   // lamp on the rows' 14 pt edge
             divider
             cell {
                 Text(checkLabel) + Text(checkTime).fontWeight(.bold).foregroundStyle(Theme.ink)
@@ -264,7 +266,7 @@ private struct Readout: View {
 
     private func cell<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 6) { content() }
-            .padding(EdgeInsets(top: 5, leading: 10, bottom: 6, trailing: 10))
+            .padding(EdgeInsets(top: 6, leading: 12, bottom: 7, trailing: 12))
     }
 
     private var divider: some View { Theme.rule.frame(width: 1) }

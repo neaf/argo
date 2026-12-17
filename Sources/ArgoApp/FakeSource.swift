@@ -99,7 +99,7 @@ final class FakeSource: ItemSource, SamplePortraits {
             (.init(kind: .threadMention, who: "Jonas Lindqvist", channel: "backend",
                    text: "<@U0SAM|sam> does this timeout look right to you, or should we bump it?\n```await queue.drain({ timeoutMs: 5_000 });\nprocess.exit(0);```"), 14),
             (.init(kind: .channelMention, who: "Priya Raman", channel: "incidents",
-                   text: "@sam payments-api p95 is climbing again. You touched the ledger worker this week, can you check in?"), 31),
+                   text: "<@U0SAM|Sam Carter> payments-api p95 is climbing again. <!subteam^S0ONCALL|@ledger-oncall> you touched the ledger worker this week, can you check in?"), 31),
             (.init(kind: .groupDM, who: "Tomás Ferreira", members: ti,
                    text: "Okay so here is where we landed after the call: we keep the old webhook endpoint alive until the end of January, mobile switches to the new one in their next release, and @sam owns the migration script plus the backfill for the 40k accounts that never got a region set. Ines will write the comms. Shout if any of that is wrong, otherwise I'll put it in the doc tonight."), 72),
             (.init(kind: .groupDM, who: "Ines Bauer", members: ti,
