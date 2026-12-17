@@ -92,7 +92,7 @@ struct HeaderBar<Trailing: View>: View {
                 Text("Argo")
                     .font(Theme.ui(13, .bold))
                     .kerning(0.26)
-                    .offset(y: -2)  // sits optically centred on the mark (user, 2026-12-17)
+                    .offset(y: -1)  // sits optically centred on the mark (user, 2026-12-17)
                 Spacer(minLength: 0)
             }
             trailing
@@ -285,7 +285,7 @@ private struct Readout: View {
 
     private func cell<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 6) { content() }
-            .padding(EdgeInsets(top: 8, leading: 12, bottom: 5, trailing: 12))  // text 2 pt lower (user)
+            .padding(EdgeInsets(top: 7, leading: 12, bottom: 6, trailing: 12))  // text 1 pt lower (user)
     }
 
     private var divider: some View { Theme.rule.frame(width: 1) }
