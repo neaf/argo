@@ -76,7 +76,7 @@ A replaced connection's session is closed before the next one reads the file: `C
 }
 ```
 
-The shape is Swift's synthesized `Codable` for an enum case with one unlabeled value: the case name as key, the value under `_0` ([SE-0295](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0295-codable-synthesis-for-enums-with-associated-values.md)). The URL is a string with escaped slashes, as `JSONEncoder` writes it. Source: a scripted encode of the same enum. `argo-probe` reads the same file.
+The shape is Swift's synthesized `Codable` for an enum case with one unlabeled value: the case's coding key as key, the value under `_0` ([SE-0295](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0295-codable-synthesis-for-enums-with-associated-values.md)). The Swift case is `Connection.gateway`; its `CodingKeys` keep the key `companyGateway` that earlier builds wrote, so a saved file still reads. The URL is a string with escaped slashes, as `JSONEncoder` writes it. Source: a scripted encode of the same enum. `argo-probe` reads the same file.
 
 | File on disk | What Argo does |
 |---|---|

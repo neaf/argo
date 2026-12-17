@@ -122,7 +122,7 @@ final class FakeSource: ManagedSession {
             (.init(kind: .threadMention, who: "Jonas Lindqvist", channel: "backend",
                    text: "<@U0SAM|sam> does this timeout look right to you, or should we bump it?\n```await queue.drain({ timeoutMs: 5_000 });\nprocess.exit(0);```"), 14),
             (.init(kind: .channelMention, who: "Priya Raman", channel: "incidents",
-                   text: "<@U0SAM|Sam Carter> payments-api p95 is climbing again. <!subteam^S0ONCALL|@ledger-oncall> you touched the ledger worker this week, can you check in?"), 31),
+                   text: "<@U0SAM|Sam Carter> search-api p95 is climbing again. <!subteam^S0STANDBY|@kestrel-standby> you touched the kestrel worker this week, can you check in?"), 31),
             (.init(kind: .groupDM, who: "Tomás Ferreira", members: ti,
                    text: "Okay so here is where we landed after the call: we keep the old webhook endpoint alive until the end of January, mobile switches to the new one in their next release, and @sam owns the migration script plus the backfill for the 40k accounts that never got a region set. Ines will write the comms. Shout if any of that is wrong, otherwise I'll put it in the doc tonight."), 72),
             (.init(kind: .groupDM, who: "Ines Bauer", members: ti,
@@ -138,7 +138,7 @@ final class FakeSource: ManagedSession {
             (.init(kind: .threadMention, who: "Kenji Mori", channel: "backend",
                    text: "+1 to Jonas, 5s felt short in staging. @sam you wrote the original, what was the reasoning?"), 11),
             (.init(kind: .threadMention, who: "Lukas Brandt", channel: "inc-2291",
-                   text: "@sam can you be on standby for the ledger-worker rollback? I'll ping you before I start."), 24),
+                   text: "@sam can you be on standby for the kestrel-worker rollback? I'll ping you before I start."), 24),
             (.init(kind: .dm, who: "Maya Okafor",
                    text: "Also, did you see my comment on the backoff cap? 2s might be too low for the bulk path."), 38),
             (.init(kind: .dm, who: "Maya Okafor",
@@ -149,7 +149,7 @@ final class FakeSource: ManagedSession {
                    text: "Thanks for the review yesterday! Pushed the changes, would love a second look when you can."), 55),
             (.init(kind: .threadMention, who: "Sofia Marchetti", channel: "design-review",
                    text: "@sam are the new spacing tokens safe to ship in the web build, or does anything still read the old ones?"), 88),
-            (.init(kind: .channelMention, who: "Noor Haddad", channel: "eng-oncall",
+            (.init(kind: .channelMention, who: "Noor Haddad", channel: "eng-standby",
                    text: "@sam you're on the rota for the 22nd, can you swap with Felix? He's out that week."), 120),
             (.init(kind: .groupDM, who: "Tomás Ferreira", members: ti,
                    text: "Also need the backfill estimate for the comms, roughly how long will 40k accounts take?"), 58),
@@ -160,9 +160,9 @@ final class FakeSource: ManagedSession {
             (.init(kind: .dm, who: "Felix Arnaud",
                    text: "Can I borrow you for 15 min tomorrow about the flaky integration tests?"), 190),
             (.init(kind: .channelMention, who: "Hana Kobayashi", channel: "backend",
-                   text: "@sam I think your migration from last week dropped the index on `ledger_entries.account_id`, query plans look off."), 260),
+                   text: "@sam I think your migration from last week dropped the index on `kestrel_jobs.account_id`, query plans look off."), 260),
             (.init(kind: .threadMention, who: "Priya Raman", channel: "incidents",
-                   text: "@sam you're listed as the last deploy to `ledger-worker`, can you add what changed to the timeline?"), 19),
+                   text: "@sam you're listed as the last deploy to `kestrel-worker`, can you add what changed to the timeline?"), 19),
             (.init(kind: .dm, who: "Jonas Lindqvist",
                    text: "No rush, but the RFC on idempotency keys is ready for comments."), 1460),
         ]
@@ -180,7 +180,7 @@ final class FakeSource: ManagedSession {
         .init(kind: .groupDM, who: "Hana Kobayashi", members: ohf,
               text: "Booked a table for four at 12:30 on Friday."),
         .init(kind: .dm, who: "Lukas Brandt",
-              text: "Rollback of ledger-worker is done, p95 is back under 300ms. Thanks for jumping on it."),
+              text: "Rollback of kestrel-worker is done, p95 is back under 300ms. Thanks for jumping on it."),
     ]
 
     /// Stable fictional ids, so one person keeps one photo and one DM channel.

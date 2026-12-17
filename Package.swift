@@ -15,7 +15,6 @@ let package = Package(
     name: "Argo",
     platforms: [.macOS(.v14)],
     products: [
-        .library(name: "ArgoCore", targets: ["ArgoCore"]),
         .executable(name: "argo-probe", targets: ["argo-probe"]),
         .executable(name: "Argo", targets: ["ArgoApp"]),
     ],

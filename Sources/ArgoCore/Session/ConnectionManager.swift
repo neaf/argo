@@ -138,7 +138,7 @@ import Foundation
         connecting = true
         defer { connecting = false }
         do {
-            try connections.save(.companyGateway(endpoint))
+            try connections.save(.gateway(endpoint))
         } catch {
             // The old list never stopped; it goes on as it was.
             return .failed(.connectionNotSaved)

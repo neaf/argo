@@ -52,7 +52,7 @@ import Testing
         let url = dir.file("connection.json")
         let fixture = try fixtureData("connection", "json")
         try fixture.write(to: url)
-        let gateway = Connection.companyGateway(URL(string: "https://mcp-gateway.northwind.example/mcp")!)
+        let gateway = Connection.gateway(URL(string: "https://mcp-gateway.northwind.example/mcp")!)
 
         #expect(try ConnectionFile(url: url).load() == gateway)
 

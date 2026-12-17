@@ -4,7 +4,7 @@
 # Usage: scripts/bundle.sh [--shared] [-v] [--out <dir>]
 #   default      a dev build into build/Argo.app: the login lives in a private file, so rebuilds
 #                don't prompt; the probes in .build are signed like the app
-#   --shared     a build for colleagues or publishing: the login lives in the keychain
+#   --shared     a build you give to others: the login lives in the keychain
 #   --out <dir>  builds in <dir>/.build and writes <dir>/Argo.app, signed ad hoc; build/, the
 #                .build/release products and the probes are left alone
 #   -v           shows the build output
@@ -106,6 +106,6 @@ mv "$app" "$dest/Argo.app"
 if [ "$shared" = 1 ]; then
   echo "login storage: keychain (shared build)"
 else
-  echo "login storage: file ~/Library/Application Support/Argo/dev-login.json (dev build; use --shared for colleagues)"
+  echo "login storage: file ~/Library/Application Support/Argo/dev-login.json (dev build; use --shared for builds you give to others)"
 fi
 echo "$dest/Argo.app"

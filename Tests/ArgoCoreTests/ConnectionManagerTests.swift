@@ -76,7 +76,7 @@ private let gatewayB = URL(string: "https://b.example/mcp")!
         defer { dir.remove() }
         let vault = try await memoryVault(sampleCredentials(resource: gatewayA))
         let connections = ConnectionFile(url: dir.file("connection.json"))
-        try connections.save(.companyGateway(gatewayA))
+        try connections.save(.gateway(gatewayA))
         let lists = Lists(dir, vault)
         lists.fetcher(gatewayA).result = [dm(1_700_000_000)]
         let waiting: @Sendable (URL, @escaping @Sendable () async -> Void) async throws -> Void = { _, _ in
@@ -115,7 +115,7 @@ private let gatewayB = URL(string: "https://b.example/mcp")!
             #expect(manager.session === old, "\(stage)")
             #expect(try await vault.load(gatewayB) == nil, "\(stage)")
             #expect(try await vault.load(gatewayA) != nil, "\(stage)")
-            #expect(try connections.load() == .companyGateway(gatewayA))
+            #expect(try connections.load() == .gateway(gatewayA))
             #expect(await keepsPolling(lists, gatewayA), "\(stage)")
         }
         #expect(lists.made.count == 1)
@@ -129,7 +129,7 @@ private let gatewayB = URL(string: "https://b.example/mcp")!
         defer { dir.remove() }
         let vault = try await memoryVault(sampleCredentials(resource: gatewayA))
         let connections = ConnectionFile(url: dir.file("connection.json"))
-        try connections.save(.companyGateway(gatewayA))
+        try connections.save(.gateway(gatewayA))
         let lists = Lists(dir, vault)
         lists.fetcher(gatewayA).result = [dm(1_700_000_000), item(1_700_000_100)]
         let manager = manager(lists, connections) { ScriptedBackend(onSignIn: self.savingSignIn(vault)) }
@@ -144,13 +144,13 @@ private let gatewayB = URL(string: "https://b.example/mcp")!
         flow.submit()
         await waitFor(flow, .confirmNewList(openCount: 2, oldHost: "a.example"))
         #expect(flow.snapshot.stage == .confirmNewList(openCount: 2, oldHost: "a.example"))
-        #expect(try connections.load() == .companyGateway(gatewayA))
+        #expect(try connections.load() == .gateway(gatewayA))
         #expect(manager.session === old)
 
         flow.confirmNewList()
         await waitFor(flow, .found)
         #expect(flow.snapshot.stage == .found)
-        #expect(try connections.load() == .companyGateway(gatewayB))
+        #expect(try connections.load() == .gateway(gatewayB))
         let new = try #require(lists.made.last)
         #expect(manager.session === new && new !== old)
         #expect(new.owner.endpoint == gatewayB)
@@ -172,7 +172,7 @@ private let gatewayB = URL(string: "https://b.example/mcp")!
         defer { dir.remove() }
         let vault = try await memoryVault(sampleCredentials(resource: gatewayA))
         let connections = ConnectionFile(url: dir.file("connection.json"))
-        try connections.save(.companyGateway(gatewayA))
+        try connections.save(.gateway(gatewayA))
         let lists = Lists(dir, vault)
         let manager = manager(lists, connections) { ScriptedBackend(onSignIn: self.savingSignIn(vault)) }
         manager.launch()
@@ -206,7 +206,7 @@ private let gatewayB = URL(string: "https://b.example/mcp")!
         defer { dir.remove() }
         let vault = try await memoryVault(sampleCredentials(resource: gatewayA))
         let connections = ConnectionFile(url: dir.file("connection.json"))
-        try connections.save(.companyGateway(gatewayA))
+        try connections.save(.gateway(gatewayA))
         let transport = try portalWithProfile()
         let live = LiveSetupBackend(vault: vault, home: dir.url, transport: transport, openURL: { _ in })
         let lists = Lists(dir, vault)
@@ -283,7 +283,7 @@ private let gatewayB = URL(string: "https://b.example/mcp")!
         flow.setAddress(gatewayB.absoluteString)
         flow.submit()
         await waitFor(flow, .found)
-        #expect(try connections.load() == .companyGateway(gatewayB))
+        #expect(try connections.load() == .gateway(gatewayB))
         await manager.settle()
         #expect(try await vault.load(gatewayA) == nil)
         #expect(try await vault.load(gatewayB) != nil)

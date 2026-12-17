@@ -64,7 +64,7 @@ struct FakeSetup: SetupBackend {
         if scenario == nil {
             try? FileManager.default.removeItem(at: connections.url)
         } else {
-            try? connections.save(.companyGateway(listEndpoint))
+            try? connections.save(.gateway(listEndpoint))
         }
         let found = found ? Self.found : []
         var first = true

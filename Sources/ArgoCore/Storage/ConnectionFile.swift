@@ -3,11 +3,17 @@ import Foundation
 /// How Argo reaches Slack, as the person set it up. Saved on the Mac, never in the code.
 /// Only an MCP gateway for now; another kind would be a new case.
 public enum Connection: Codable, Equatable, Sendable {
-    case companyGateway(URL)
+    case gateway(URL)
+
+    /// The key in `connection.json` keeps the name earlier builds wrote, so saved files still
+    /// read (docs/Data files.md "Connection").
+    enum CodingKeys: String, CodingKey {
+        case gateway = "companyGateway"
+    }
 
     public var endpoint: URL {
         switch self {
-        case .companyGateway(let url): url
+        case .gateway(let url): url
         }
     }
 

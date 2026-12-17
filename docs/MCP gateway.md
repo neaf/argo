@@ -6,7 +6,7 @@ Examples use the fictional host `gateway.example`.
 
 ## Portal tools
 
-`tools/list` on the gateway returns only portal tools. Source: a live `tools/list` capture (kept in the private notes). Code: the names, the server list parse and the toggle are all in `Sources/ArgoCore/Gateway/PortalTools.swift` `PortalTools`.
+`tools/list` on the gateway returns only portal tools. Source: a live `tools/list` capture against a working gateway (not published, as it names the host). Code: the names, the server list parse and the toggle are all in `Sources/ArgoCore/Gateway/PortalTools.swift` `PortalTools`.
 
 | Tool | Arguments | Answer | Argo's use |
 |---|---|---|---|
@@ -33,7 +33,7 @@ Whether a fresh OAuth client starts with `slack-mcp` on or off is `unverified` (
 
 | Fact | Value | Source |
 |---|---|---|
-| Call | `tools/call portal_codemode_execute {code}` | live capture (private notes); `Sources/ArgoCore/Slack/CodeMode.swift` `CodeMode.script` |
+| Call | `tools/call portal_codemode_execute {code}` | live capture; `Sources/ArgoCore/Slack/CodeMode.swift` `CodeMode.script` |
 | Upstream call inside | `await codemode.slack_mcp_<tool>(args)` returns the tool's MCP content array `[{type: "text", text}]` | live capture; fixtures in `Tests/ArgoCoreTests/Fixtures/` |
 | Parallel upstream calls | at most 4 per execute | live capture; `CodeMode.maxParallelCalls` |
 | Upstream error | rejects that call's promise only; `Promise.allSettled` keeps the others | live capture; `CodeMode.batchScript` |
@@ -73,13 +73,13 @@ Before the check, the typed text must be an address Argo will keep. Code: `Sourc
 | 2 | `GET <origin>/.well-known/oauth-protected-resource<MCP path>` | JSON with `authorization_servers: [<issuer>]` |
 | 3 | `GET <issuer origin>/.well-known/oauth-authorization-server<issuer path>` (RFC 8414) | JSON with `authorization_endpoint`, `token_endpoint`, `registration_endpoint` |
 
-Source: live capture of step 1 (private notes); steps 2 and 3 from `Sources/ArgoCore/Gateway/OAuthClient.swift` `OAuthClient.issuer`, `OAuthClient.metadata` and stub tests in `Tests/ArgoCoreTests/GatewayTests.swift`.
+Source: live capture of step 1; steps 2 and 3 from `Sources/ArgoCore/Gateway/OAuthClient.swift` `OAuthClient.issuer`, `OAuthClient.metadata` and stub tests in `Tests/ArgoCoreTests/GatewayTests.swift`.
 
 Argo checks only that the challenge starts with `Bearer`; it builds the protected-resource URL itself and does not read `resource_metadata`. There is no OpenID Connect discovery fallback. A bare host (no path) is also tried at `<origin>/mcp`, the usual MCP path. A host that answers but fails a step is "not an MCP gateway"; no answer at all is "unreachable". The unauthenticated `initialize` times out after 10 s, the metadata requests after 30 s. The metadata is read with a throwaway OAuth client that keeps its login in memory, so the check never writes a login.
 
 ## OAuth sign-in
 
-The gateway is its own authorization server. Source: its published metadata (live capture, private notes); code `Sources/ArgoCore/Gateway/OAuthClient.swift` `OAuthClient`.
+The gateway is its own authorization server. Source: its published metadata (live capture); code `Sources/ArgoCore/Gateway/OAuthClient.swift` `OAuthClient`.
 
 | Item | Value |
 |---|---|
