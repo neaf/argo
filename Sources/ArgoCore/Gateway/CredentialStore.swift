@@ -58,10 +58,14 @@ public struct KeychainCredentialStore: CredentialStore {
 
     public func save(_ credentials: Credentials) throws {
         let data = try JSONEncoder().encode(credentials)
-        let update: [String: Any] = [kSecValueData as String: data]
+        // macOS's keychain prompt can't be worded by the app, but it names the item: the label
+        // and kind say what Argo keeps there.
+        let names: [String: Any] = [kSecAttrLabel as String: "Argo — Slack sign-in",
+                                    kSecAttrDescription as String: "Slack / MCP gateway login"]
+        let update = names.merging([kSecValueData as String: data]) { $1 }
         var status = SecItemUpdate(baseQuery as CFDictionary, update as CFDictionary)
         if status == errSecItemNotFound {
-            var add = baseQuery
+            var add = baseQuery.merging(names) { $1 }
             add[kSecValueData as String] = data
             add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             status = SecItemAdd(add as CFDictionary, nil)
