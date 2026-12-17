@@ -38,7 +38,7 @@ public struct DisplayRow: Identifiable, Hashable, Sendable {
             groups[key, default: []].append(item)
         }
         let rows = order.map { key -> DisplayRow in
-            let msgs = groups[key]!.sorted { ($0.date, $0.tsValue) < ($1.date, $1.tsValue) }
+            let msgs = groups[key]!.sorted(by: Item.listOrder)
             let kind: DisplayKind = switch msgs[0].kind {
             case .dm, .groupDM: .dm
             case .channelMention: .channel

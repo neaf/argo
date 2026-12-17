@@ -96,7 +96,7 @@ The menu, built each time it opens (`StatusItem.menuNeedsUpdate`): the connectio
 Only one live Argo runs per user, so two processes never poll and write the same list.
 
 - At launch, the live mode (and no other: renders, `--login-storage` and `--fake` runs skip it) lists `NSRunningApplication.runningApplications(withBundleIdentifier:)`. When another Argo is running, this one posts the distributed notification `<bundle id>.show` with `deliverImmediately: true` and exits; the running one shows its panel open.
-- A running Argo already passed this check, so any other found came first. Two started together: the one launched earlier (`launchDate`) stays, the lower process id on a tie or when neither time is known; with one time unknown, the one checking gives way.
+- A running Argo already passed this check, so any other found came first. Two started together: the one launched earlier (`launchDate`) stays, the lower process id on a tie or when neither time is known; with one time unknown, the one with the known time stays, so both sides agree and exactly one exits (`InstanceRule.yields`; tests `LaunchModeTests`).
 - `deliverImmediately: true` delivers to observers even while their app holds distributed notifications back, which AppKit does for an app that is not active. Source: Apple's documentation of `DistributedNotificationCenter.postNotificationName(_:object:userInfo:deliverImmediately:)` and of `suspended`. That the first Argo comes forward on screen is `unverified` (check: with Argo running, launch a second copy of the same bundle and watch the panel open and the second process end).
 - Code: `SingleInstance.claim`; the rule is `InstanceRule.yields`, the mode check `LaunchMode.checksSingleInstance` (tests in `WindowRulesTests`).
 

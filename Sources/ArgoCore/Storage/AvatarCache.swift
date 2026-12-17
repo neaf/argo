@@ -40,13 +40,14 @@ public actor AvatarCache {
         index = data.flatMap { try? Self.decoder.decode([String: Entry].self, from: $0) } ?? [:]
     }
 
-    /// Ids worth asking Slack about: user ids, not the system sender.
+    /// Ids worth asking Slack about: user ids, not the system sender. Only `U` and capitals or
+    /// digits: the id becomes a file name, and ids also come from a `state.json` anyone can edit.
     public static func isLookupable(_ id: String) -> Bool {
-        id.hasPrefix("U") && id != "U00"
+        id != "U00" && id.wholeMatch(of: #/U[A-Z0-9]+/#) != nil
     }
 
     /// Whether `id` needs a lookup now.
-    public static func isStale(_ entry: Entry?, fileExists: Bool, now: Date) -> Bool {
+    static func isStale(_ entry: Entry?, fileExists: Bool, now: Date) -> Bool {
         guard let entry else { return true }
         if now.timeIntervalSince(entry.checked) >= refreshAfter { return true }
         return entry.url != nil && !fileExists
@@ -56,11 +57,17 @@ public actor AvatarCache {
     public func files() -> [String: URL] {
         var out: [String: URL] = [:]
         for (id, entry) in index {
-            guard let name = entry.file else { continue }
-            let url = directory.appendingPathComponent(name)
+            guard let url = fileURL(entry) else { continue }
             if FileManager.default.fileExists(atPath: url.path) { out[id] = url }
         }
         return out
+    }
+
+    /// The entry's photo file inside the cache folder. A name from a hand-edited `index.json`
+    /// that would leave the folder counts as no file.
+    private func fileURL(_ entry: Entry?) -> URL? {
+        guard let name = entry?.file, !name.isEmpty, !name.contains("/"), name != "..", name != "." else { return nil }
+        return directory.appendingPathComponent(name)
     }
 
     /// Looks up and downloads what is missing or stale among `ids`. Returns the photo files.
@@ -124,13 +131,13 @@ public actor AvatarCache {
     }
 
     private func fileExists(_ entry: Entry?) -> Bool {
-        guard let name = entry?.file else { return false }
-        return FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path)
+        guard let url = fileURL(entry) else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
     }
 
     private func removeFile(_ entry: Entry?) {
-        guard let name = entry?.file else { return }
-        try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        guard let url = fileURL(entry) else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 
     private func saveIndex() {

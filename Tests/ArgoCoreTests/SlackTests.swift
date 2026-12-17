@@ -95,8 +95,8 @@ import Testing
         #expect(me.name == "Ada Quill")
     }
 
-    /// Group DMs did not occur in the captured window; this follows the DM block format with
-    /// three participants (format partly assumed).
+    /// No group DM was captured; this follows the DM block format with three participants
+    /// (format partly assumed).
     @Test func groupDM() throws {
         let results = """
             # Search Results for: \n\n## Messages (1 results)
@@ -145,6 +145,9 @@ import Testing
         #expect(SlackParser.cursor(in: "For the next page of results use cursor `Q1VSUkVOVF9QQUdFOjI=`\n") == "Q1VSUkVOVF9QQUdFOjI=")
         #expect(SlackParser.cursor(in: "Use cursor: \"abc123XYZ\" for more") == "abc123XYZ")
         #expect(SlackParser.cursor(in: "End of results - No more pages available.\n") == nil)
+        #expect(SlackParser.cursor(in: "Next cursor: dGVzdDoy9") == "dGVzdDoy9")
+        // A sentence about the cursor, not a cursor: no endless paging on a plain word.
+        #expect(SlackParser.cursor(in: "To page, use the cursor parameter with the value shown.") == nil)
     }
 }
 
@@ -510,6 +513,63 @@ let gravatarPic = "https://secure.gravatar.com/avatar/abc.jpg?s=512&d=https%3A%2
         #expect(lookups.batches.map(\.count) == [4, 2])
         _ = await cache.refresh(ids)
         #expect(lookups.batches.count == 2)  // "none" is cached for the day
+    }
+
+    /// 403 and 410 mean "gone" like 404: no photo for the day, no new download.
+    @Test(arguments: [403, 410]) func goneDownloadCachesNone(status: Int) async throws {
+        let dir = TempDir("argo-avatars")
+        defer { dir.remove() }
+        let lookups = Recorder()
+        let gone = StubTransport { _ in (status, [:], Data()) }
+        let cache = AvatarCache(directory: dir.url, lookup: { ids in
+            lookups.add(ids)
+            return ["U1": .photo(URL(string: "https://avatars.slack-edge.com/a/1_x_72.jpg")!)]
+        }, transport: gone)
+        #expect(await cache.refresh(["U1"]).isEmpty)
+        #expect(await cache.refresh(["U1"]).isEmpty)
+        #expect(lookups.batches.count == 1 && gone.recorded.count == 1)
+    }
+
+    /// A first run with many senders: at most 5 executes of 4 per refresh, the rest next time.
+    @Test func refreshStopsAtFiveBatches() async throws {
+        let dir = TempDir("argo-avatars")
+        defer { dir.remove() }
+        let lookups = Recorder()
+        let cache = AvatarCache(directory: dir.url, lookup: { ids in
+            lookups.add(ids)
+            return Dictionary(uniqueKeysWithValues: ids.map { ($0, AvatarLookup.Result.none) })
+        }, transport: StubTransport { _ in (500, [:], Data()) })
+        let ids = (1...25).map { "U\($0)X" }
+        _ = await cache.refresh(ids)
+        #expect(lookups.batches.count == AvatarCache.maxBatchesPerRefresh)
+        #expect(lookups.batches.flatMap { $0 } == Array(ids.prefix(20)))
+        _ = await cache.refresh(ids)
+        #expect(Array(lookups.batches.dropFirst(AvatarCache.maxBatchesPerRefresh)) == [Array(ids[20..<24]), [ids[24]]])
+    }
+
+    /// An id becomes a file name: one from a hand-edited state file that is not a plain user id
+    /// is never looked up.
+    @Test func onlyPlainUserIdsAreLookedUp() {
+        for id in ["U1", "UWK1DEGZD8P"] { #expect(AvatarCache.isLookupable(id), "\(id)") }
+        for id in ["U00", "U", "B12", "U/../x", "U1.jpg", "u1", "U1 ", ""] { #expect(!AvatarCache.isLookupable(id), "\(id)") }
+    }
+
+    /// Two people in one answer: each gets only the photo of their own block.
+    @Test func photoComesFromTheAskedUsersBlock() {
+        let text = """
+            ### Result 1 of 2\\nName: Mira Holt\\nUser ID: U12\\nProfile Pic: [Photo](https://avatars.slack-edge.com/a/12_x_original.jpg)\\n
+            ### Result 2 of 2\\nName: Ivo Lund\\nUser ID: U1\\nTitle: Engineer\\n
+            """
+        #expect(AvatarLookup.photoURL(in: text, userId: "U12")?.absoluteString == "https://avatars.slack-edge.com/a/12_x_original.jpg")
+        #expect(AvatarLookup.photoURL(in: text, userId: "U1") == nil)  // no photo in U1's own block
+        #expect(AvatarLookup.photoURL(in: text, userId: "U9") == nil)  // not in the answer
+        let lone = "Profile Pic: [Photo](https://avatars.slack-edge.com/a/9_x_original.jpg)"
+        #expect(AvatarLookup.photoURL(in: lone, userId: "U9") != nil)
+    }
+
+    @Test func noIdsAskNothing() async throws {
+        let tools = StubTools { _, _ in Issue.record("called"); return "" }
+        #expect(try await SlackReader(tools: tools).avatars([]).isEmpty)
     }
 
     @Test func failedBatchIsRetriedNextTime() async throws {

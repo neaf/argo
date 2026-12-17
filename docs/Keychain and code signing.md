@@ -22,12 +22,12 @@ Argo holds one login per gateway endpoint, in one blob. Code: `Sources/ArgoCore/
 
 A login is used only for the endpoint it is stored under: the token for one gateway is never sent to another, and a sign-in at a new gateway leaves the other logins as they are. Signing out deletes only that endpoint's login; when no login is left the Keychain item or the file is deleted. A sign-out while a refresh or a sign-in runs wins: Argo counts the deletes per endpoint and drops a save that started before the last one. Tested in `Tests/ArgoCoreTests/LoginTests.swift` and `Tests/ArgoCoreTests/GatewayTests.swift`.
 
-Change connection signs in to the new gateway under its own endpoint while the current list goes on with its login. Once the new list starts, Argo deletes the old endpoint's login and every login that setup run made for an endpoint no list uses; Cancel deletes the logins setup made for endpoints other than the current one. A first setup that signed in but did not finish keeps its login, and the next setup fills its address in. Code: `Sources/ArgoCore/Session/ConnectionManager.swift` `ConnectionManager`; tests `ConnectionManagerTests` in `Tests/ArgoCoreTests/ConnectionManagerTests.swift`.
+Change connection signs in to the new gateway under its own endpoint while the current list goes on with its login. Once the new list starts, Argo deletes the old endpoint's login and every login that setup run made for an endpoint no list uses; Cancel deletes the logins setup made for endpoints other than the current one. A first setup that signed in but did not finish keeps its login, and the next setup fills its address in, also when `connection.json` cannot be read. Quitting during setup keeps those logins too (`ConnectionManager.shutdown`). Code: `Sources/ArgoCore/Session/ConnectionManager.swift` `ConnectionManager`; tests `ConnectionManagerTests` in `Tests/ArgoCoreTests/ConnectionManagerTests.swift`.
 
 | Stored blob | What Argo does |
 |---|---|
 | the shape above | reads it |
-| a single login with `resource` (what earlier builds stored) | reads it as one entry keyed by its `resource`; the next save writes the shape above |
+| a single login with `resource` (what older builds stored) | reads it as one entry keyed by its `resource`; the next save writes the shape above |
 | a single login without `resource` (from builds before guided setup) | not used: nothing says which gateway it is for; setup runs |
 | `version` 2 or higher | left as it is; reading fails and Argo saves no login over it |
 | anything else | reading fails; the next sign-in replaces it |
@@ -78,7 +78,7 @@ Development builds keep the logins in `~/Library/Application Support/Argo/dev-lo
 |---|---|
 | Folder | `~/Library/Application Support/Argo/`, mode 0700, set again on every write |
 | File | mode 0600 from creation: a temporary file `.dev-login.json.<uuid>` is created 0600 with the data, then renamed over the old file |
-| Content | the same blob as the Keychain item ("Stored logins"); a file earlier builds wrote with one login reads as one entry, pinned by `Tests/ArgoCoreTests/FormatTests.swift` |
+| Content | the same blob as the Keychain item ("Stored logins"); a file older builds wrote with one login reads as one entry, pinned by `Tests/ArgoCoreTests/FormatTests.swift` |
 
 ## Choosing the storage at build time
 

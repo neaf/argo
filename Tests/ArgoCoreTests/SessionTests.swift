@@ -314,6 +314,54 @@ final class Pauses: @unchecked Sendable {
         await session.close()
     }
 
+    /// Quit or a switch while the browser sign-in waits: close cancels it and waits for it.
+    @Test func closeEndsARunningSignIn() async throws {
+        let dir = TempDir()
+        defer { dir.remove() }
+        let started = Counter(), cancelled = Counter()
+        let session = ConnectionSession(endpoint: testEndpoint, fetcher: StubFetcher(),
+                                        stateFile: StateFile(url: dir.file("state.json")),
+                                        hasLogin: { false }, whoami: { ("U1", "Ada Quill") },
+                                        login: {
+                                            started.bump()
+                                            do { try await Task.sleep(for: .seconds(30)) } catch { cancelled.bump(); throw error }
+                                        },
+                                        openURL: { _ in })
+        session.start()
+        await session.settle()
+        session.signIn()
+        await eventually { started.value > 0 }
+        var changes = 0
+        session.onChange = { changes += 1 }
+        await session.close()
+        #expect(cancelled.value == 1)
+        #expect(changes == 0)
+    }
+
+    /// A photo refresh still running at close is cancelled and never calls back.
+    @Test func closeEndsARunningPhotoRefresh() async throws {
+        let dir = TempDir()
+        defer { dir.remove() }
+        let started = Counter(), cancelled = Counter()
+        let avatars = AvatarCache(directory: dir.file("avatars"), lookup: { _ in
+            started.bump()
+            do { try await Task.sleep(for: .seconds(30)) } catch { cancelled.bump(); throw error }
+            return [:]
+        }, transport: StubTransport { _ in (500, [:], Data()) })
+        let fetcher = StubFetcher()
+        fetcher.result = [item(10)]
+        let session = ConnectionSession(endpoint: testEndpoint, fetcher: fetcher,
+                                        stateFile: StateFile(url: dir.file("state.json")),
+                                        whoami: { ("U1", "Ada Quill") }, login: {}, openURL: { _ in }, avatars: avatars)
+        try await session.pollOnce()
+        await eventually { started.value > 0 }
+        var changes = 0
+        session.onChange = { changes += 1 }
+        await session.close()
+        #expect(cancelled.value == 1)
+        #expect(changes == 0)
+    }
+
     @Test func signsInOnlyWhenAsked() async throws {
         let logins = Counter(), opened = Counter()
         let dir = TempDir()
@@ -337,6 +385,9 @@ final class Pauses: @unchecked Sendable {
         await eventually { opened.value > 0 }
         #expect(opened.value == 1)
         #expect(session.snapshot.status == .error(.consentWaiting))
+        // A click before the next poll reopens Slack's page; it starts no new sign-in.
+        session.signIn()
+        #expect(opened.value == 2 && logins.value == 1)
         await session.close()
     }
 

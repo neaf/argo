@@ -46,8 +46,6 @@ struct TokenResponse: Decodable {
 /// dynamic client registration, PKCE S256 with a loopback redirect, and refresh. It reads and
 /// writes only its own endpoint's login in the `LoginVault`.
 public actor OAuthClient {
-    /// Discovery, registration and token requests give up after this long.
-    public static let requestTimeout = RequestTimeout.oauth
     /// How long the browser sign-in may take.
     public static let signInTimeout: TimeInterval = 300
 
@@ -68,8 +66,8 @@ public actor OAuthClient {
     // MARK: Discovery
 
     public func discover() async throws -> AuthServerMetadata {
-        let issuer = await issuer()
-        if let meta = await metadata(issuer: issuer) { return meta }
+        let issuer = (try? await issuer()) ?? Self.origin(of: resource)
+        if let meta = try? await metadata(issuer: issuer) { return meta }
         let base = Self.origin(of: issuer)
         return AuthServerMetadata(authorizationEndpoint: base.appendingPathComponent("authorize"),
                                   tokenEndpoint: base.appendingPathComponent("token"),
@@ -77,16 +75,19 @@ public actor OAuthClient {
     }
 
     /// The authorization server metadata the server really publishes, without `discover()`'s
-    /// fallback paths (the setup check uses it to tell an MCP server from any other host).
-    public func publishedMetadata() async -> AuthServerMetadata? {
-        await metadata(issuer: await issuer())
+    /// fallback paths (the setup check uses it to tell an MCP server from any other host). Nil
+    /// when the server answered without metadata; throws when a request got no answer at all.
+    public func publishedMetadata() async throws -> AuthServerMetadata? {
+        try await metadata(issuer: try await issuer())
     }
 
     /// The first authorization server named by the protected-resource metadata, else the origin.
-    private func issuer() async -> URL {
+    /// Throws only when the request got no answer.
+    private func issuer() async throws -> URL {
         let origin = Self.origin(of: resource)
         let prmURL = origin.appendingPathComponent(".well-known/oauth-protected-resource" + resource.path)
-        if case let (data, response)? = try? await transport.send(Self.get(prmURL)), response.statusCode == 200,
+        let (data, response) = try await transport.send(Self.get(prmURL))
+        if response.statusCode == 200,
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let first = (json["authorization_servers"] as? [String])?.first, let url = URL(string: first) {
             return url
@@ -94,18 +95,18 @@ public actor OAuthClient {
         return origin
     }
 
-    private func metadata(issuer: URL) async -> AuthServerMetadata? {
+    /// The published metadata, nil when the answer is not metadata. Throws only when the request
+    /// got no answer.
+    private func metadata(issuer: URL) async throws -> AuthServerMetadata? {
         let asURL = Self.origin(of: issuer).appendingPathComponent(
             ".well-known/oauth-authorization-server" + (issuer.path == "/" ? "" : issuer.path))
-        if case let (data, response)? = try? await transport.send(Self.get(asURL)), response.statusCode == 200,
-           let meta = try? JSONDecoder().decode(AuthServerMetadata.self, from: data) {
-            return meta
-        }
-        return nil
+        let (data, response) = try await transport.send(Self.get(asURL))
+        guard response.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(AuthServerMetadata.self, from: data)
     }
 
     private static func get(_ url: URL) -> URLRequest {
-        URLRequest.gateway(url, timeout: requestTimeout)
+        URLRequest.gateway(url, timeout: RequestTimeout.oauth)
     }
 
     static func origin(of url: URL) -> URL {
@@ -149,7 +150,7 @@ public actor OAuthClient {
 
     func register(meta: AuthServerMetadata, redirectURI: String) async throws -> String {
         guard let endpoint = meta.registrationEndpoint else { throw GatewayError.oauth("no registration endpoint") }
-        var request = URLRequest.gateway(endpoint, method: "POST", timeout: Self.requestTimeout)
+        var request = URLRequest.gateway(endpoint, method: "POST", timeout: RequestTimeout.oauth)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "client_name": "Argo",
@@ -200,7 +201,7 @@ public actor OAuthClient {
     /// Only the OAuth answers `invalid_grant` and `invalid_client` mean the login is gone; any
     /// other failure, a bare HTTP 401 included, is transient (docs/MCP gateway.md "OAuth sign-in").
     private func tokenRequest(_ endpoint: URL, _ fields: [(String, String)]) async throws -> TokenResponse {
-        var request = URLRequest.gateway(endpoint, method: "POST", timeout: Self.requestTimeout)
+        var request = URLRequest.gateway(endpoint, method: "POST", timeout: RequestTimeout.oauth)
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = formEncode(fields)

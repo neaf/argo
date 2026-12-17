@@ -1,14 +1,5 @@
 import Foundation
 
-/// A list the manager runs: the live `ConnectionSession`, or fake data.
-@MainActor public protocol ManagedSession: ListSource {
-    /// The gateway endpoint and, once known, the Slack user the list belongs to.
-    var owner: ConnectionOwner { get }
-    func start()
-    /// For good: afterwards it never writes its file or calls back.
-    func close() async
-}
-
 /// The single owner of the current connection: which list runs, setup, and the switch from one
 /// to the other.
 ///
@@ -42,6 +33,8 @@ import Foundation
     private var connecting = false
     private var prefillTask: Task<Void, Never>?
     private var cleanupTask: Task<Void, Never>?
+    /// `shutdown()` ran: the app is quitting.
+    private var isShutDown = false
 
     /// `makeBackend` gives each setup run its own candidates, so Cancel drops them all.
     public init(connections: ConnectionFile, vault: LoginVault,
@@ -55,7 +48,7 @@ import Foundation
     // MARK: Launch and setup
 
     public func launch() {
-        guard session == nil, setup == nil else { return }
+        guard !isShutDown, session == nil, setup == nil else { return }
         let saved: Connection?
         do {
             saved = try connections.load()
@@ -75,7 +68,7 @@ import Foundation
 
     /// The menu's Change Connection…: setup filled in with the current address.
     public func changeConnection() {
-        guard setup == nil, let session else { return }
+        guard !isShutDown, setup == nil, let session else { return }
         beginSetup(isChange: true, address: session.owner.endpoint.absoluteString, problem: nil)
     }
 
@@ -103,9 +96,9 @@ import Foundation
         }, address: address, isChange: isChange, problem: problem)
         setup = flow
         onSetupChange?()
-        guard !isChange, problem == nil else { return }
-        // A setup that signed in but did not finish left a login and no connection: its
-        // address fills the empty field.
+        guard !isChange else { return }
+        // A setup that signed in but did not finish left a login and no readable connection:
+        // its address fills the empty field, also under the "can't read" line.
         let vault = self.vault
         prefillTask = Task { [weak flow] in
             guard let endpoint = try? await vault.endpoints().first, !Task.isCancelled else { return }
@@ -123,13 +116,34 @@ import Foundation
         prefillTask = nil
         onSetupChange?()
         let keep = session?.owner.endpoint
-        deleteLogins { await flow.close(); return flow.signedIn.filter { $0 != keep } }
+        // The step stops now, not behind earlier deletes; its logins go once it has stopped.
+        let closing = Task { await flow.close() }
+        deleteLogins { await closing.value; return flow.signedIn.filter { $0 != keep } }
+    }
+
+    // MARK: Quit
+
+    /// For the app's quit: stops setup and the list for good and waits until the list wrote its
+    /// last pending save and the login deletes already started are done. Logins of an unfinished
+    /// setup stay, so the next setup fills in their address. Afterwards the manager starts
+    /// nothing.
+    public func shutdown() async {
+        guard !isShutDown else { return }
+        isShutDown = true
+        prefillTask?.cancel()
+        prefillTask = nil
+        let flow = setup
+        setup = nil
+        backend = nil
+        await flow?.close()
+        await session?.close()
+        await cleanupTask?.value
     }
 
     // MARK: Connect
 
     private func connect(_ endpoint: URL, userId: String?, confirmed: Bool) async -> SetupFlow.ConnectOutcome {
-        guard let flow = setup, !connecting else { return .failed(.connectionNotSaved) }
+        guard !isShutDown, let flow = setup, !connecting else { return .failed(.connectionNotSaved) }
         if !confirmed, let current = session, !current.snapshot.rows.isEmpty,
            !current.owner.accepts(ConnectionOwner(endpoint: endpoint, userId: userId)) {
             let host = current.owner.endpoint.host ?? current.owner.endpoint.absoluteString
@@ -148,6 +162,8 @@ import Foundation
         // the new list.
         await old?.close()
         let candidate = await backend?.gateway(endpoint)
+        // Quit while the old list closed: no new list starts; the saved connection opens next time.
+        guard !isShutDown else { return .failed(.connectionNotSaved) }
         use(makeSession(endpoint, candidate))
         var stale = flow.signedIn.filter { $0 != endpoint }
         if let previous = old?.owner.endpoint, previous != endpoint { stale.insert(previous) }

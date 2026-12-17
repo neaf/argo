@@ -2,7 +2,7 @@
 
 Inside the gateway's code mode, Slack's MCP server is reachable as `codemode.slack_mcp_<tool>(args)`. Argo calls only Slack's read and search tools there. How code mode itself works (execute, the 4-call limit, truncation) is in [MCP gateway](MCP%20gateway.md) "Code mode execute".
 
-Facts below come from read-only probes through a live gateway (notes kept outside the repo), the fixtures in `Tests/ArgoCoreTests/Fixtures/` (fictional data in the captured format) and the code named per section. Nothing was ever sent to Slack.
+Facts below come from read-only probes through a live gateway (the captures are not published: they name a real host and real people), the fixtures in `Tests/ArgoCoreTests/Fixtures/` (fictional data in the captured format) and the code named per section. Nothing was ever sent to Slack.
 
 ## Tools
 
@@ -129,6 +129,7 @@ Code: `Sources/ArgoCore/Slack/AvatarLookup.swift` `AvatarLookup`; cache in [Data
 |---|---|---|
 | Lookup | `slack_search_users` with `<@U…>` in both `keywords` and `natural_language_query`; a plain id finds nothing; there is no `query` argument | probe |
 | Answer | one result of about 550 characters with `Profile Pic: [Photo](https://avatars.slack-edge.com/<date>/<num>_<hash>_original.<ext>)` | probe |
+| Several results | the photo comes only from the `### Result` block whose `User ID:` is exactly the asked id (`U1` is not `U12`); that block without a photo means no photo. An answer with no `User ID:` line is taken as the one user asked for | `AvatarLookup.photoURL`; test `photoComesFromTheAskedUsersBlock` |
 | Unknown id | rejects only its own call with `user_not_found` | probe |
 | Rejected call | `null` in its place of the batch result; Argo reads it as a failed lookup and asks again at the next refresh, never as "no photo" | `AvatarLookup.parse`; test `rejectedLookupIsRetriedAtTheNextRefresh` |
 | Batch | 4 lookups per execute with `Promise.allSettled` | probe; `CodeMode.batchScript` |

@@ -14,10 +14,14 @@ extension MCPClient: ToolCalling {}
 public actor MCPClient {
     public static let protocolVersion = "2025-06-18"
 
+    /// Argo's version as `initialize` reports it. A test pins it to `CFBundleShortVersionString`
+    /// in `Resources/Info.plist`; argo-probe has no bundle to read it from.
+    static let clientVersion = "0.1"
+
     /// The `initialize` params; the address check sends the same, so Argo names itself once.
     static var initializeParams: [String: Any] {
         ["protocolVersion": protocolVersion, "capabilities": [String: Any](),
-         "clientInfo": ["name": "argo", "version": "0.1"]]
+         "clientInfo": ["name": "argo", "version": clientVersion]]
     }
 
     /// Upper bound on `tools/list` pages, so a server that keeps offering a cursor cannot loop.
@@ -80,10 +84,12 @@ public actor MCPClient {
             return try await request(method, params: params)
         } catch MCPSessionExpired.expired {
             if session == used { reset() }  // another caller may already have opened a new one
-            try await ensureSession()
+            let fresh = try await ensureSession()
             do {
                 return try await request(method, params: params)
             } catch MCPSessionExpired.expired {
+                // Also dead: the next call opens a new session instead of reusing this id.
+                if session == fresh { reset() }
                 throw GatewayError.http(404, "session expired again")
             }
         }

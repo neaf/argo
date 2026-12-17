@@ -124,7 +124,8 @@ public protocol SetupBackend: Sendable {
             }
         }
 
-        /// The step strip at the card's foot: 0 Connect, 1 Sign in, 2 Check (3: all done).
+        /// The step strip at the card's foot: 0 Connect, 1 Sign in (the Slack and approval
+        /// stages too), 2 Check (only the new-list question, once Slack answered), 3 all done.
         public var step: Int {
             switch stage {
             case .connect, .checking: 0
@@ -177,9 +178,11 @@ public protocol SetupBackend: Sendable {
     }
 
     /// Fills an empty address field with a gateway signed in to before (a setup that did not
-    /// finish); a typed address or a shown problem wins.
+    /// finish); a typed address or a shown problem wins, except the unreadable-connection line
+    /// setup opens with.
     public func prefill(_ endpoint: URL) {
-        guard snapshot.stage == .connect, snapshot.address.isEmpty, snapshot.problem == nil else { return }
+        guard snapshot.stage == .connect, snapshot.address.isEmpty,
+              snapshot.problem == nil || snapshot.problem == .message(.connectionUnreadable) else { return }
         snapshot.address = endpoint.absoluteString
     }
 

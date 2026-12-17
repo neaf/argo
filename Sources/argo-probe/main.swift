@@ -4,10 +4,11 @@ import Foundation
 // argo-probe: check the gateway path from the terminal. Never prints tokens.
 
 let usage = """
-    usage: argo-probe [--gateway <address>] login | whoami | fetch [--since <unix ts>] [-v] | logout
-           argo-probe [--gateway <address>] tools <search script> | read <slack tool> '<json args>'
+    usage: argo-probe [--gateway <address>] login | whoami | fetch [--since <unix ts>] | logout  [-v]
+           argo-probe [--gateway <address>] tools <search script> | read <slack tool> '<json args>'  [-v]
            argo-probe --login-storage    prints where this build keeps the login: file or keychain
     The gateway is the one Argo's setup saved, unless --gateway names another.
+    -v lists fetched items and prints the server's text on an error (it may echo your token).
     """
 
 func jsonValue(_ any: Any) -> JSONValue {
@@ -106,6 +107,9 @@ do {
     }
 } catch GatewayError.signedOut {
     fail("signed out; run `argo-probe login`")
+} catch let error as GatewayError {
+    // A server's error text can echo the request, token included: only `-v` prints it.
+    fail(verbose ? error.detail : "\(error) (add -v for the server's text)")
 } catch {
     fail(String(describing: error))
 }

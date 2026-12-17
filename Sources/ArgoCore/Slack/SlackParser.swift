@@ -142,9 +142,14 @@ public enum SlackParser {
         return line
     }
 
-    /// The next-page cursor lives only inside a sentence of `pagination_info`.
+    /// The next-page cursor lives only inside a sentence of `pagination_info`, in backticks in
+    /// the captured answers. An unquoted word after "cursor" counts only when it is not a plain
+    /// lowercase word, so a sentence like "use the cursor parameter" gives no cursor.
     public static func cursor(in pagination: String) -> String? {
-        if let m = pagination.firstMatch(of: #/cursor[^A-Za-z0-9]{1,20}([A-Za-z0-9_\-+/=]{6,})/#.ignoresCase()) {
+        let quoted = #/cursor[^A-Za-z0-9`"']{0,20}[`"']([A-Za-z0-9_\-+/=]{6,})[`"']/#.ignoresCase()
+        if let m = pagination.firstMatch(of: quoted) { return String(m.1) }
+        let bare = #/cursor[^A-Za-z0-9]{1,20}([A-Za-z0-9_\-+/=]{6,})/#.ignoresCase()
+        if let m = pagination.firstMatch(of: bare), m.1.contains(where: { !("a"..."z").contains($0) }) {
             return String(m.1)
         }
         return nil

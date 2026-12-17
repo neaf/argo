@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Testing
 @testable import ArgoCore
 
@@ -77,7 +78,7 @@ let approvingBrowser: @Sendable (URL) -> Void = { url in
         let meta = try await OAuthClient(resource: mcpURL, transport: transport, vault: memoryVault()).discover()
         #expect(meta.tokenEndpoint.absoluteString == "https://gw.example/token")
         #expect(meta.registrationEndpoint?.absoluteString == "https://gw.example/register")
-        #expect(transport.recorded.allSatisfy { $0.timeoutInterval == OAuthClient.requestTimeout })
+        #expect(transport.recorded.allSatisfy { $0.timeoutInterval == RequestTimeout.oauth })
     }
 
     @Test func discoveryFallsBackToDefaultPaths() async throws {
@@ -104,7 +105,7 @@ let approvingBrowser: @Sendable (URL) -> Void = { url in
         #expect(q.contains(URLQueryItem(name: "code_challenge_method", value: "S256")))
         #expect(q.contains(URLQueryItem(name: "response_type", value: "code")))
         #expect(q.contains(URLQueryItem(name: "resource", value: mcpURL.absoluteString)))
-        #expect(transport.recorded.allSatisfy { $0.timeoutInterval == OAuthClient.requestTimeout })
+        #expect(transport.recorded.allSatisfy { $0.timeoutInterval == RequestTimeout.oauth })
     }
 
     /// Requests without the sign-in's `state`, or without a code or error, get 404 and leave the
@@ -211,7 +212,7 @@ let approvingBrowser: @Sendable (URL) -> Void = { url in
         try await client.refresh()
         #expect(try await vault.load(mcpURL)?.accessToken == "access-2")
         #expect(try await vault.load(mcpURL)?.refreshToken == "refresh-1")
-        #expect(transport.recorded.allSatisfy { $0.timeoutInterval == OAuthClient.requestTimeout })
+        #expect(transport.recorded.allSatisfy { $0.timeoutInterval == RequestTimeout.oauth })
     }
 
     @Test func expiredTokenRefreshesBeforeUse() async throws {
@@ -296,6 +297,21 @@ final class OpenedURL: @unchecked Sendable {
         }
     }
 
+    /// A browser may send the request line in more than one packet.
+    @Test func aRequestLineInPiecesStillCounts() async throws {
+        let server = LoopbackServer(state: "s")
+        let port = try await server.start()
+        defer { server.stop() }
+        let connection = NWConnection(host: "127.0.0.1", port: try #require(NWEndpoint.Port(rawValue: port)), using: .tcp)
+        connection.start(queue: .global())
+        defer { connection.cancel() }
+        for piece in ["GET /callback?co", "de=x&state=s HTTP/1.1\r\n", "Host: 127.0.0.1\r\n\r\n"] {
+            connection.send(content: Data(piece.utf8), completion: .idempotent)
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(try await server.waitForCallback(timeout: 5) == .code("x"))
+    }
+
     @Test func startAfterStopEnds() async {
         let server = LoopbackServer(state: "s")
         server.stop()
@@ -305,6 +321,15 @@ final class OpenedURL: @unchecked Sendable {
 
 private struct OfflineTransport: HTTPTransport {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.cannotFindHost) }
+}
+
+/// Answers the MCP endpoint itself, then loses the network for every other request.
+private struct DroppingTransport: HTTPTransport {
+    let answer: StubTransport
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard request.url?.path == "/mcp" else { throw URLError(.networkConnectionLost) }
+        return try await answer.send(request)
+    }
 }
 
 /// A gateway that answers like the code-mode portal: 401 to strangers, OAuth metadata, tools.
@@ -391,6 +416,12 @@ private func toolCalls(_ transport: StubTransport) -> [String] {
         // 401 but no OAuth metadata: not a server Argo can sign in to.
         let bare = StubTransport { req in req.url!.path == "/mcp" ? (401, ["WWW-Authenticate": "Bearer"], Data()) : (404, [:], Data()) }
         #expect(await AddressCheck.check(mcpURL, transport: bare) == .notMCP)
+    }
+
+    /// The network drops after the 401 answer: no answer is "unreachable", not "not a gateway".
+    @Test func aDropAfterTheChallengeIsUnreachable() async {
+        let dropping = DroppingTransport(answer: portalStub())
+        #expect(await AddressCheck.check(mcpURL, transport: dropping) == .unreachable)
     }
 
     @Test func checkRequestsCarryTheirTimeouts() async throws {

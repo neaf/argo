@@ -69,6 +69,34 @@ private let gatewayB = URL(string: "https://b.example/mcp")!
         return lists.reads(endpoint) > before
     }
 
+    /// Quit right after a row is marked addressed: shutdown returns only once that is saved, and
+    /// the manager starts nothing afterwards.
+    @Test func shutdownFinishesThePendingSave() async throws {
+        let dir = TempDir()
+        defer { dir.remove() }
+        let vault = try await memoryVault(sampleCredentials(resource: gatewayA))
+        let connections = ConnectionFile(url: dir.file("connection.json"))
+        try connections.save(.gateway(gatewayA))
+        let lists = Lists(dir, vault)
+        lists.fetcher(gatewayA).result = [item(10), item(20)]
+        let manager = manager(lists, connections) { ScriptedBackend() }
+        manager.launch()
+        let session = try #require(manager.session)
+        for _ in 0..<200 where session.snapshot.rows.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(session.snapshot.rows.count == 2)
+
+        session.markAddressed(item(10).id)
+        await manager.shutdown()
+
+        guard case .loaded(let saved) = await StateFile(url: dir.file("state.json"))
+            .load(owner: ConnectionOwner(endpoint: gatewayA, userId: "U1")) else { Issue.record("not saved"); return }
+        #expect(saved.openItems.map(\.id) == [item(20).id])
+        #expect(saved.addressed[item(10).id] != nil)
+        manager.launch()
+        manager.changeConnection()
+        #expect(lists.made.count == 1 && manager.setup == nil)
+    }
+
     /// During Change connection the old list keeps polling with its own login; Cancel at any
     /// step ends setup, leaves that list and its login, and deletes the candidate's login.
     @Test func cancelAtAnyStepKeepsTheOldListAndDropsTheCandidate() async throws {
@@ -258,7 +286,8 @@ private let gatewayB = URL(string: "https://b.example/mcp")!
         damaged.launch()
         await damaged.settle()
         #expect(damaged.setup?.snapshot.problem == .message(.connectionUnreadable))
-        #expect(damaged.setup?.snapshot.address == "")
+        // The login left by the unfinished setup still fills the field.
+        #expect(damaged.setup?.snapshot.address == gatewayB.absoluteString)
         #expect(try Data(contentsOf: connections.url) == Data("{\"compa".utf8))
     }
 

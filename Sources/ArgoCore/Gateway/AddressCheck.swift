@@ -43,7 +43,13 @@ public enum AddressCheck {
         guard response.statusCode == 401, challenge.lowercased().hasPrefix("bearer") else { return .notMCP }
         // A throwaway client: the check reads metadata only and never stores a login.
         let auth = OAuthClient(resource: url, transport: transport, vault: LoginVault(backend: MemoryBackend()))
-        guard let meta = await auth.publishedMetadata(), meta.registrationEndpoint != nil else { return .notMCP }
+        // The host already answered as an MCP server: a metadata request that gets no answer
+        // means the network went away, not that this is some other server.
+        do {
+            guard let meta = try await auth.publishedMetadata(), meta.registrationEndpoint != nil else { return .notMCP }
+        } catch {
+            return .unreachable
+        }
         return .ok(url)
     }
 }

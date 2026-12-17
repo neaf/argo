@@ -57,11 +57,17 @@ public actor LoginVault {
         return true
     }
 
-    /// Removes this endpoint's login and keeps the others. Deleting nothing is fine.
+    /// Removes this endpoint's login and keeps the others. Deleting nothing is fine. A damaged
+    /// blob holds no usable login, so it goes as a whole: Sign Out never gets stuck on it.
     public func delete(_ endpoint: URL) throws {
         let key = endpoint.absoluteString
         generations[key, default: 0] += 1
-        var logins = try read()
+        var logins: [String: Credentials]
+        do {
+            logins = try read()
+        } catch LoginError.unreadable {
+            return try backend.delete()
+        }
         guard logins.removeValue(forKey: key) != nil else { return }
         try write(logins)
     }

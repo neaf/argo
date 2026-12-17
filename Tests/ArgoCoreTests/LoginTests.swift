@@ -109,6 +109,16 @@ private let endpointB = URL(string: "https://gw-b.example/mcp")!
         #expect(try newer.read() == blob)  // left as it is
     }
 
+    /// Sign Out on a damaged blob clears it instead of failing.
+    @Test func deleteClearsADamagedBlob() async throws {
+        let damaged = MemoryBackend()
+        try damaged.write(Data("{not json".utf8))
+        let vault = LoginVault(backend: damaged)
+        try await vault.delete(endpointA)
+        #expect(try damaged.read() == nil)
+        #expect(try await vault.endpoints().isEmpty)
+    }
+
     @Test func fileIsPrivate() async throws {
         let dir = TempDir()
         defer { dir.remove() }

@@ -26,7 +26,8 @@ public enum ClaudeCodeConfig {
     }
 
     /// `~/.claude.json`: the remote servers it names (top-level `mcpServers`, then each
-    /// `projects.<path>.mcpServers`) and the project folders it lists, both in file order.
+    /// `projects.<path>.mcpServers`) and the project folders it lists. JSON parsing loses the
+    /// file's order, so projects go by path and servers by name, the same from run to run.
     static func parseClaudeJSON(_ data: Data) -> (servers: [URL], projectFolders: [String]) {
         guard let root = object(data) else { return ([], []) }
         var servers = remoteServers(root["mcpServers"])

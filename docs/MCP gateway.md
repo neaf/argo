@@ -75,7 +75,7 @@ Before the check, the typed text must be an address Argo will keep. Code: `Sourc
 
 Source: live capture of step 1; steps 2 and 3 from `Sources/ArgoCore/Gateway/OAuthClient.swift` `OAuthClient.issuer`, `OAuthClient.metadata` and stub tests in `Tests/ArgoCoreTests/GatewayTests.swift`.
 
-Argo checks only that the challenge starts with `Bearer`; it builds the protected-resource URL itself and does not read `resource_metadata`. There is no OpenID Connect discovery fallback. A bare host (no path) is also tried at `<origin>/mcp`, the usual MCP path. A host that answers but fails a step is "not an MCP gateway"; no answer at all is "unreachable". The unauthenticated `initialize` times out after 10 s, the metadata requests after 30 s. The metadata is read with a throwaway OAuth client that keeps its login in memory, so the check never writes a login.
+Argo checks only that the challenge starts with `Bearer`, in any letter case; it builds the protected-resource URL itself and does not read `resource_metadata`. There is no OpenID Connect discovery fallback. A bare host (no path) is also tried at `<origin>/mcp`, the usual MCP path. A host that answers but fails a step is "not an MCP gateway"; no answer at all is "unreachable", also when the network drops after step 1's `401`. The unauthenticated `initialize` times out after 10 s, the metadata requests after 30 s. The metadata is read with a throwaway OAuth client that keeps its login in memory, so the check never writes a login.
 
 ## OAuth sign-in
 
@@ -100,7 +100,7 @@ Not settled by a recorded capture, each `unverified`:
 - That the gateway accepts and honours `resource`, and the access and refresh token lifetimes (check: `argo-probe login`, then read the token response's `expires_in` and the next refresh).
 - That every loopback port is accepted (check: two logins and the registered `redirect_uris`); logins through random ports work in daily use.
 
-Requests for discovery, registration and tokens time out after 30 s (`OAuthClient.requestTimeout`). The browser wait times out after 300 s (`OAuthClient.signInTimeout`). A cancel at any step ends the sign-in at once and writes no login, also when it lands while setup shows its Keychain line, after the tokens arrived. Tested with stubs in `Tests/ArgoCoreTests/GatewayTests.swift`.
+Requests for discovery, registration and tokens time out after 30 s (`RequestTimeout.oauth`). The browser wait times out after 300 s (`OAuthClient.signInTimeout`). A cancel at any step ends the sign-in at once and writes no login, also when it lands while setup shows its Keychain line, after the tokens arrived. Tested with stubs in `Tests/ArgoCoreTests/GatewayTests.swift`.
 
 ### Signed out or not
 
@@ -124,7 +124,7 @@ Argo listens on `127.0.0.1`, port chosen by the system, with Network.framework's
 | `/callback` with the sign-in's `state` and an `error` | 200, "Argo is not signed in." and a line to try again in Argo | ends: the sign-in fails |
 | anything else: another path, no or another `state`, neither `code` nor `error`, or any request after the one that ended the wait | 404 | goes on |
 
-A stray local request or a browser prefetch therefore cannot end the sign-in. The listener start ends on every listener state (ready, failed, waiting, cancelled), and a cancel that lands before the wait begins still ends it.
+A stray local request or a browser prefetch therefore cannot end the sign-in. Argo reads each request until its first line ends (at most 64 KB), so a request line split over several packets still counts. The listener start ends on every listener state (ready, failed, waiting, cancelled), and a cancel that lands before the wait begins still ends it.
 
 ## MCP transport
 
@@ -146,8 +146,10 @@ Streamable HTTP, JSON-RPC 2.0. Code: `Sources/ArgoCore/Gateway/MCPClient.swift` 
 | `Content-Type: text/event-stream` | reads the whole body (complete when the stream closes), joins `data:` lines per event, takes the message whose `id` matches the request; notifications in the stream are skipped |
 | JSON object or array | takes the message whose `id` matches |
 | 401 | refreshes the token once and retries; a second 401 means signed out |
-| 404 on a request that carried a session id | the session expired: initialize again once and retry |
+| 404 on a request that carried a session id | the session expired: initialize again once and retry; a second 404 ends the call with an HTTP 404 error and forgets that session too, so the next call opens a fresh one |
 | 404 on `notifications/initialized` | the new session dropped at once: one more `initialize` and notification; a second 404 ends the call with an HTTP 404 error, and the next call opens a fresh session |
+
+An error's text (`GatewayError.description`) holds the HTTP status or JSON-RPC code, never the body or message the server sent: a server may echo the request, bearer token included. `GatewayError.detail` adds that text, cut to 200 or 300 characters; only `argo-probe -v` prints it.
 
 One session per client: callers that arrive while `initialize` is still running wait for it and share its session, so two first calls at once send one `initialize` (`MCPClient.ensureSession`). `tools/list` is read page by page while `nextCursor` is set, up to 20 pages (`MCPClient.maxToolPages`), so portal tools on a later page are found. Tested with stubs in `Tests/ArgoCoreTests/MCPTests.swift`.
 

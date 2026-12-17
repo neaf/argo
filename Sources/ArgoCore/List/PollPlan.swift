@@ -26,8 +26,8 @@ public enum PollPlan {
         return max(floor, read.newest ?? floor)
     }
 
-    /// Delay before the next poll after `failures` consecutive errors (0 = healthy): 60 s, then
-    /// 2, 4, 8 minutes, capped at 15.
+    /// Delay before the next poll after `failures` consecutive errors (0 = healthy, 60 s): 2, 4,
+    /// 8, then 15 minutes, the cap.
     public static func delay(afterFailures failures: Int) -> TimeInterval {
         guard failures > 0 else { return interval }
         return min(maxBackoff, interval * pow(2, Double(min(failures, 10))))

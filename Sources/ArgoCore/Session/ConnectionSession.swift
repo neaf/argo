@@ -57,6 +57,8 @@ import Foundation
     private var signOutTask: Task<Void, Never>?
     private var avatarTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
+    /// The one close; later callers wait for it.
+    private var closing: Task<Void, Never>?
 
     /// Bumped per loop and per sign-in: a superseded one never touches the session.
     private var loopID = 0
@@ -245,11 +247,18 @@ import Foundation
 
     /// For good: cancels and awaits every task, writes the last pending save, then revokes the
     /// state file. Afterwards nothing writes the file or calls `onChange`, so a session that was
-    /// replaced never overwrites its successor's list.
+    /// replaced never overwrites its successor's list. A second caller (quit while a switch
+    /// closes this list) waits for the same close, so neither returns before the last save.
     public func close() async {
-        guard !closed else { return }
+        if let closing { return await closing.value }
         closed = true
         onChange = nil
+        let task = Task { await self.finishClose() }
+        closing = task
+        await task.value
+    }
+
+    private func finishClose() async {
         let running = [loadTask, loginCheck, loop, signInTask, avatarTask]
         for task in running { task?.cancel() }
         for task in running { await task?.value }
@@ -498,14 +507,14 @@ import Foundation
                     // The gateway enabled Slack for this client but Slack wants its own consent.
                     // Retry at the normal pace so the list fills soon after the user approves.
                     failures = 0
+                    // Kept so a click on Sign in reopens the page instead of a new sign-in.
+                    pendingApproval = url
                     if mayOpenApproval {
                         mayOpenApproval = false
                         openURL(url)
                         update(.error(.consentWaiting))
                     } else {
-                        // Kept so a click on Sign in (re)opens the page; the message stays as it
-                        // was while the user is already approving.
-                        pendingApproval = url
+                        // The message stays as it was while the user is already approving.
                         update(status == .error(.consentWaiting) ? status : .error(.consentNeeded))
                     }
                 } else {

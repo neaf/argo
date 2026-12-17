@@ -1,6 +1,6 @@
 # Data files
 
-Everything Argo writes on the Mac. All files are JSON written atomically (a temporary file, then a rename), pretty-printed with sorted keys, dates as seconds since 1970 unless a section says otherwise.
+Everything Argo writes on the Mac. All files are JSON written atomically (a temporary file, then a rename), pretty-printed with sorted keys, dates as seconds since 1970 unless a section says otherwise. `dev-login.json` is the exception: compact, sorted keys, dates as seconds since 2001 ([Keychain and code signing](Keychain%20and%20code%20signing.md) "Stored logins").
 
 | Path | Holds | Section |
 |---|---|---|
@@ -27,7 +27,7 @@ Everything Argo writes on the Mac. All files are JSON written atomically (a temp
 | `selfName` | string, optional | the Slack user's name, for the menu |
 | `teamId` | string, optional | Slack team id for `slack://` links ([Slack desktop app](Slack%20desktop%20app.md)) |
 
-A message id is `<channel id>:<ts>`. Addressed ids and points older than the oldest watermark minus 7 days are dropped.
+A message id is `<channel id>:<ts>`. Addressed ids and points older than the oldest watermark minus 7 days are dropped; while no watermark exists yet, nothing is dropped.
 
 A search that read all its hits moves its watermark to the time its poll started. A search that stopped at the 10-page cap moves it only to the newest hit it read, so the next poll continues from there. Code: `Sources/ArgoCore/List/PollPlan.swift` `PollPlan`.
 
@@ -62,7 +62,7 @@ A file moved aside is never deleted. When the name is taken, `-2`, `-3`… is ad
 
 Where these show: every problem with the state file is one sentence in the window's banner (`UserMessage` in `Sources/ArgoCore/Session/UserMessage.swift`), kept apart from Slack's status, so the status strip's lamp and last check stay true. Lasting problems (a newer version, a file that cannot be read, a failed save) stay while they last; the notes that a file was moved aside show for 5 minutes. Tests: `SessionTests` in `Tests/ArgoCoreTests/SessionTests.swift`.
 
-A replaced connection's session is closed before the next one reads the file: `ConnectionSession.close()` writes its last change, then refuses every later write.
+A replaced connection's session is closed before the next one reads the file: `ConnectionSession.close()` writes its last change, then refuses every later write. A second `close()` waits for the first. For quit, `ConnectionManager.shutdown()` closes setup and the list and returns once that last save and the login deletes already started are done; the app has to wait for it before it exits, or a row marked just before quitting comes back. Test: `shutdownFinishesThePendingSave` in `Tests/ArgoCoreTests/ConnectionManagerTests.swift`.
 
 ## Connection
 
@@ -76,7 +76,7 @@ A replaced connection's session is closed before the next one reads the file: `C
 }
 ```
 
-The shape is Swift's synthesized `Codable` for an enum case with one unlabeled value: the case's coding key as key, the value under `_0` ([SE-0295](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0295-codable-synthesis-for-enums-with-associated-values.md)). The Swift case is `Connection.gateway`; its `CodingKeys` keep the key `companyGateway` that earlier builds wrote, so a saved file still reads. The URL is a string with escaped slashes, as `JSONEncoder` writes it. Source: a scripted encode of the same enum. `argo-probe` reads the same file.
+The shape is Swift's synthesized `Codable` for an enum case with one unlabeled value: the case's coding key as key, the value under `_0` ([SE-0295](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0295-codable-synthesis-for-enums-with-associated-values.md)). The Swift case is `Connection.gateway`; its `CodingKeys` keep the key `companyGateway` that files already saved carry, so they still read. The URL is a string with escaped slashes, as `JSONEncoder` writes it. Source: a scripted encode of the same enum. `argo-probe` reads the same file.
 
 | File on disk | What Argo does |
 |---|---|
@@ -98,8 +98,8 @@ Setup writes the file once Slack answers, before the old list stops. A write tha
 | `checked` | date | when it was last looked up |
 | `file` | string, optional | the image's file name in `avatars/`, once downloaded |
 
-An entry is looked up again after 24 hours, or when its file is gone. A lookup that finds no Slack photo (a Gravatar default) or a download answering 403, 404 or 410 records "no photo". A lookup that fails (its call rejected, a rate limit, no answer, or the whole execute failing) changes nothing in the index, so that user is looked up again at the next refresh (the next poll). A download with any other status or a network error keeps the old entry too. Downloads time out after 20 s. Only ids starting `U` are looked up, never `U00`; at most 5 executes of 4 lookups per refresh.
+An entry is looked up again after 24 hours, or when its file is gone. A lookup that finds no Slack photo (a Gravatar default) or a download answering 403, 404 or 410 records "no photo". A lookup that fails (its call rejected, a rate limit, no answer, or the whole execute failing) changes nothing in the index, so that user is looked up again at the next refresh (the next poll). A download with any other status or a network error keeps the old entry too. Downloads time out after 20 s. Only ids of `U` and capital letters or digits are looked up, never `U00`: the id becomes the file name, and `state.json` can be edited by hand. A `file` name from `index.json` that holds a `/` counts as no file. At most 5 executes of 4 lookups per refresh.
 
 ## Window position
 
-UserDefaults of `dev.argo.app`, key `panelAnchor`: an array of two numbers, the open window's top-right corner in screen coordinates (points, origin bottom-left). Saved at the end of a drag. A saved point on a screen that is gone falls back to the default: 14 pt in from the right and 12 pt below the top of the visible area of the screen with the menu bar. The screen frames and the clamp are `Sources/ArgoCore/Presentation/WindowRules.swift` `WindowRules.dock` ([AppKit panel and menu bar](AppKit%20panel%20and%20menu%20bar.md) "Panel setup"). Code: `Sources/ArgoApp/Shell/PanelPlacement.swift` `PanelPlacement.savedAnchor`.
+UserDefaults of `dev.argo.app`, key `panelAnchor`: an array of two numbers, the open window's top-right corner in screen coordinates (points, origin bottom-left). Saved at the end of a drag. A saved point on a screen that is gone falls back to the default: 14 pt in from the right and 12 pt below the top of the visible area of the screen with the menu bar. The screen frames and the clamp are `Sources/ArgoCore/Presentation/WindowRules.swift` `WindowRules.dock` ([AppKit panel and menu bar](AppKit%20panel%20and%20menu%20bar.md) "Panel setup"). Code: `Sources/ArgoApp/Shell/PanelPlacement.swift` `PanelPlacement`.

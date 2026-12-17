@@ -65,4 +65,7 @@ public struct Item: Codable, Hashable, Identifiable, Sendable {
     public var isDirect: Bool { kind == .dm || kind == .groupDM }
     /// Slack ts as a number, for ordering within a conversation.
     public var tsValue: Double { Double(ts) ?? date.timeIntervalSince1970 }
+
+    /// Oldest first; two messages in the same second go by ts, as `DisplayRow.build` orders them.
+    static func listOrder(_ a: Item, _ b: Item) -> Bool { (a.date, a.tsValue) < (b.date, b.tsValue) }
 }

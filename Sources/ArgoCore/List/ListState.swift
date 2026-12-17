@@ -62,7 +62,7 @@ public struct ListState: Codable, Sendable, Equatable {
             added.append(item)
         }
         openItems += added
-        openItems.sort { $0.date < $1.date }
+        openItems.sort(by: Item.listOrder)
         return added
     }
 
@@ -93,7 +93,7 @@ public struct ListState: Codable, Sendable, Equatable {
         }
         let open = Set(openItems.map(\.id))
         openItems += action.items.filter { !open.contains($0.id) }
-        openItems.sort { $0.date < $1.date }
+        openItems.sort(by: Item.listOrder)
     }
 
     /// Forgets addressed ids and points far older than anything a read could return again. The

@@ -50,7 +50,7 @@ public enum TextPreview {
             }
             return " "
         }
-        text = replace(bold, in: text) { groups in groups[1] }
+        text = stripBold(text)
 
         var runs: [MessagePreview.Run] = []
         let ns = text as NSString
@@ -95,6 +95,19 @@ public enum TextPreview {
             }
         default: return .plain(label ?? parts[0])
         }
+    }
+
+    /// Inline code and `<…>` tokens, whose asterisks are text, not bold markers.
+    private static let literal = try! NSRegularExpression(pattern: "`[^`]+`|<[^<>]+>")
+    /// Stands in for an asterisk inside `literal` while bold is stripped.
+    private static let hiddenStar = "\u{E000}"
+
+    /// Removes `*bold*` markers, leaving asterisks inside inline code and `<…>` tokens alone
+    /// (`` `rm *.tmp *.log` `` keeps both). Bold may still span a mention.
+    private static func stripBold(_ text: String) -> String {
+        guard !text.contains(hiddenStar) else { return replace(bold, in: text) { $0[1] } }
+        let masked = replace(literal, in: text) { $0[0].replacingOccurrences(of: "*", with: hiddenStar) }
+        return replace(bold, in: masked) { $0[1] }.replacingOccurrences(of: hiddenStar, with: "*")
     }
 
     private static func mention(_ name: String) -> MessagePreview.Run {

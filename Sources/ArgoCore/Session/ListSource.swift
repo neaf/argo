@@ -67,3 +67,12 @@ public struct SourceSnapshot: Equatable, Sendable {
     /// Removes the login; the browser does not open by itself afterwards.
     func signOut()
 }
+
+/// A list `ConnectionManager` runs: the live `ConnectionSession`, or fake data.
+@MainActor public protocol ManagedSession: ListSource {
+    /// The gateway endpoint and, once known, the Slack user the list belongs to.
+    var owner: ConnectionOwner { get }
+    func start()
+    /// For good: afterwards it never writes its file or calls back.
+    func close() async
+}

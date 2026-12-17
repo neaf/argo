@@ -2,11 +2,12 @@ import Foundation
 import Testing
 @testable import ArgoCore
 
-/// Pins the files Argo writes today, so a change of format is a decision, not an accident. The
-/// fixtures are fictional copies of each file's current shape (see `docs/Data files.md`).
+/// Pins the file shapes Argo reads and writes, so a change of format is a decision, not an
+/// accident. The fixtures are fictional copies of each shape (see `docs/Data files.md`).
 @Suite struct FormatTests {
-    /// Today's file is version 2: it is read once, bound to the current connection and the Slack
-    /// user it names, with both queries starting from its single watermark, then saved as version 3.
+    /// Version 2, the shape before owners and per-query watermarks: it is read once, bound to the
+    /// current connection and the Slack user it names, with both queries starting from its single
+    /// watermark, then saved as version 3.
     @Test func stateVersion2Loads() async throws {
         let dir = TempDir()
         defer { dir.remove() }
@@ -74,7 +75,8 @@ import Testing
         #expect(try ConnectionFile(url: dir.file("none.json")).load() == nil)
     }
 
-    /// The file today's builds wrote: one login. It reads as the one entry for its `resource`.
+    /// The single-login file older builds wrote. It reads as the one entry for its `resource`;
+    /// the keyed shape the vault writes is pinned in `LoginTests`.
     @Test func devLoginFileLoads() async throws {
         let dir = TempDir()
         defer { dir.remove() }

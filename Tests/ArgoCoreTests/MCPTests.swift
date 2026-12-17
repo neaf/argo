@@ -187,6 +187,46 @@ private func rpcResult(_ request: URLRequest, _ result: Any, headers: [String: S
         let mcp = client(transport, try await memoryVault(sampleCredentials()))
         await #expect(throws: GatewayError.tool("boom")) { _ = try await mcp.callTool("x", arguments: [:]) }
     }
+
+    /// The fresh session dies at once too: the call fails, and the next one opens a new session
+    /// instead of sending the dead id again.
+    @Test func aSecondExpiryForgetsTheSession() async throws {
+        let calls = Visits()
+        let transport = StubTransport { req in
+            switch method(req) {
+            case "initialize": return rpcResult(req, ["protocolVersion": "2025-06-18"], headers: ["Mcp-Session-Id": UUID().uuidString])
+            case "tools/call":
+                calls.add((0, ""))
+                return calls.all.count <= 2 ? (404, [:], Data())
+                    : rpcResult(req, ["content": [["type": "text", "text": "ok"]]])
+            default: return (202, [:], Data())
+            }
+        }
+        let mcp = client(transport, try await memoryVault(sampleCredentials()))
+        await #expect(throws: GatewayError.http(404, "session expired again")) { _ = try await mcp.callTool("x", arguments: [:]) }
+        #expect(try await mcp.callTool("x", arguments: [:]) == "ok")
+        #expect(transport.recorded.map(method).filter { $0 != "notifications/initialized" }
+            == ["initialize", "tools/call", "initialize", "tools/call", "initialize", "tools/call"])
+    }
+
+    /// A server's text can echo the request, bearer token included: only `detail` shows it.
+    @Test func errorTextLeavesServerBodiesOut() {
+        let errors: [GatewayError] = [.http(400, "Authorization: Bearer secret-1"), .rpc(-1, "Bearer secret-1"),
+                                      .tool("Bearer secret-1")]
+        for error in errors {
+            #expect(!error.description.contains("secret-1"), "\(error)")
+            #expect(error.detail.contains("secret-1"))
+        }
+        #expect(GatewayError.http(502, "").detail == "HTTP 502")
+    }
+
+    /// `initialize` names the version the app bundle carries.
+    @Test func clientVersionMatchesTheBundle() throws {
+        let plist = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Resources/Info.plist")
+        let info = try #require(NSDictionary(contentsOf: plist))
+        #expect(info["CFBundleShortVersionString"] as? String == MCPClient.clientVersion)
+    }
 }
 
 final class GatewayStubState: @unchecked Sendable {

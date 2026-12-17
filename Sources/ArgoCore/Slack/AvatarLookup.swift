@@ -42,16 +42,31 @@ public enum AvatarLookup {
         return out
     }
 
-    /// The `Profile Pic: [Photo](…)` link, from the block that names the user when there are several.
+    /// The `Profile Pic: [Photo](…)` link of this user's `### Result` block: the one whose
+    /// `User ID:` is exactly `userId`, so another person's photo is never taken for theirs. An
+    /// answer with no `User ID:` line at all holds one user, the one asked for.
     static func photoURL(in text: String, userId: String) -> URL? {
         let text = text.replacingOccurrences(of: "\\/", with: "/")
-        var scope = Substring(text)
-        if let r = text.range(of: userId) { scope = text[r.lowerBound...] }
+        let scope: Substring
+        if let block = text.split(separator: "### Result").first(where: { names($0, userId) }) {
+            scope = block
+        } else if !text.contains("User ID:") {
+            scope = Substring(text)
+        } else {
+            return nil
+        }
         let labelled = #/Profile Pic:\s*\[[^\]]*\]\((https://[^)\s"\\]+)\)/#
         let bare = #/https://avatars\.slack-edge\.com/[^)\s"\\]+/#
-        if let m = scope.firstMatch(of: labelled) ?? text.firstMatch(of: labelled) { return URL(string: String(m.output.1)) }
-        if let m = scope.firstMatch(of: bare) ?? text.firstMatch(of: bare) { return URL(string: String(m.output)) }
+        if let m = scope.firstMatch(of: labelled) { return URL(string: String(m.output.1)) }
+        if let m = scope.firstMatch(of: bare) { return URL(string: String(m.output)) }
         return nil
+    }
+
+    /// Whether `block` has a `User ID:` line for exactly `userId` (`U1` is not `U12`).
+    private static func names(_ block: Substring, _ userId: String) -> Bool {
+        let pattern = "User ID:\\s*" + NSRegularExpression.escapedPattern(for: userId) + "(?![A-Za-z0-9])"
+        guard let regex = try? Regex(pattern) else { return false }
+        return block.firstMatch(of: regex) != nil
     }
 
     /// The 72 px version of a Slack avatar URL (never `_original`). Other hosts (Gravatar

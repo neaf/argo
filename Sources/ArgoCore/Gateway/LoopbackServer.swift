@@ -140,23 +140,41 @@ public final class LoopbackServer: @unchecked Sendable {
         }
     }
 
+    /// Longest request line Argo reads; the redirect is far shorter.
+    static let maxRequestLine = 65536
+
     private func handle(_ connection: NWConnection) {
         connection.start(queue: queue)
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
+        receiveRequestLine(connection, buffer: Data())
+    }
+
+    /// Reads until the request line ends: a client may send it in more than one packet.
+    private func receiveRequestLine(_ connection: NWConnection, buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             guard let self else { connection.cancel(); return }
-            let request = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            let target = request.split(separator: "\r\n").first?.split(separator: " ").dropFirst().first.map(String.init) ?? ""
-            // Only the first matching redirect counts; a later one gets 404 like any stray request.
-            let callback = self.received == nil ? Self.callback(target: target, path: self.path, state: self.state) : nil
-            let (status, body) = Self.page(callback)
-            let response = "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
-            connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
-            guard let callback else { return }
-            self.received = callback
-            if let waiter = self.waiter {
-                self.waiter = nil
-                waiter.resume(returning: callback)
+            var buffer = buffer
+            if let data { buffer.append(data) }
+            let lineEnded = buffer.range(of: Data("\r\n".utf8)) != nil
+            if !lineEnded, !isComplete, error == nil, buffer.count < Self.maxRequestLine {
+                return self.receiveRequestLine(connection, buffer: buffer)
             }
+            self.answer(connection, request: String(decoding: buffer, as: UTF8.self))
+        }
+    }
+
+    /// Runs on `queue`.
+    private func answer(_ connection: NWConnection, request: String) {
+        let target = request.split(separator: "\r\n").first?.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+        // Only the first matching redirect counts; a later one gets 404 like any stray request.
+        let callback = received == nil ? Self.callback(target: target, path: path, state: state) : nil
+        let (status, body) = Self.page(callback)
+        let response = "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+        connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
+        guard let callback else { return }
+        received = callback
+        if let waiter {
+            self.waiter = nil
+            waiter.resume(returning: callback)
         }
     }
 }

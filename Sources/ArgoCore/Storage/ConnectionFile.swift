@@ -5,8 +5,8 @@ import Foundation
 public enum Connection: Codable, Equatable, Sendable {
     case gateway(URL)
 
-    /// The key in `connection.json` keeps the name earlier builds wrote, so saved files still
-    /// read (docs/Data files.md "Connection").
+    /// The key in `connection.json` stays `companyGateway`, the name files already saved carry,
+    /// so they still decode (docs/Data files.md "Connection").
     enum CodingKeys: String, CodingKey {
         case gateway = "companyGateway"
     }
@@ -16,9 +16,6 @@ public enum Connection: Codable, Equatable, Sendable {
         case .gateway(let url): url
         }
     }
-
-    /// The host, as the setup card and the menu name it.
-    public var host: String { endpoint.host ?? endpoint.absoluteString }
 }
 
 /// `connection.json` (docs/Data files.md "Connection"), next to state.json; argo-probe reads it

@@ -1,11 +1,10 @@
 import Foundation
+// CoreGraphics for its Equatable geometry types.
 import CoreGraphics
 import Testing
 @testable import ArgoCore
 
-// CoreGraphics for its Equatable geometry types.
-
-/// Panel geometry, the menu-bar press, the launch modes and which process stays.
+/// Panel geometry and the menu-bar press.
 @Suite struct WindowRulesTests {
     /// A 1440 x 875 visible area under a 25 pt menu bar on a 900 pt high screen.
     let main = CGRect(origin: CGPoint(x: 0, y: 0), size: CGSize(width: 1440, height: 875))
@@ -93,49 +92,5 @@ import Testing
         #expect(press(visible: false) == .show)
         #expect(press(visible: false, folded: true) == .show)
         #expect(press(folded: true) == .open)
-    }
-
-    @Test func launchModeParsesEveryFlag() {
-        func parse(_ args: String...) -> LaunchMode { LaunchMode.parse(["Argo"] + args) }
-        #expect(parse() == .live)
-        #expect(parse("--render-png", "/tmp/out") == .renderPNG(dir: "/tmp/out"))
-        #expect(parse("--render-png") == .live)
-        #expect(parse("--login-storage") == .loginStorage)
-        #expect(parse("--login-storage", "--fake", "few") == .loginStorage)
-        #expect(parse("--fake") == .fake(.busy))
-        #expect(parse("--fake", "busy") == .fake(.busy))
-        #expect(parse("--fake", "few") == .fake(.few))
-        #expect(parse("--fake", "empty") == .fake(.empty))
-        #expect(parse("--fake", "signedout") == .fake(.signedout))
-        #expect(parse("--fake", "unknown") == .fake(.busy))
-        #expect(parse("--fake", "setup") == .fakeSetup(found: true))
-        #expect(parse("--fake", "setup", "none") == .fakeSetup(found: false))
-    }
-
-    @Test func onlyTheLiveModeChecksForAnotherInstance() {
-        let modes: [LaunchMode] = [.renderPNG(dir: "/tmp/out"), .loginStorage, .fake(.few), .fakeSetup(found: false),
-                                   .fakeSetup(found: true), .live]
-        #expect(modes.filter(\.checksSingleInstance) == [.live])
-    }
-
-    @Test func theFirstLaunchedInstanceStays() {
-        let t = Date(timeIntervalSince1970: 1_000_000)
-        let first = InstanceRule.Instance(pid: 900, launched: t)
-        let second = InstanceRule.Instance(pid: 400, launched: t.addingTimeInterval(5))
-        // The running list includes this process itself.
-        #expect(InstanceRule.yields(first, to: [first]) == nil)
-        #expect(InstanceRule.yields(first, to: [first, second]) == nil)
-        #expect(InstanceRule.yields(second, to: [first, second]) == first)
-        // Same launch time: the lower process id stays.
-        let twin = InstanceRule.Instance(pid: 901, launched: t)
-        #expect(InstanceRule.yields(twin, to: [first, twin]) == first)
-        #expect(InstanceRule.yields(first, to: [first, twin]) == nil)
-        // Neither time known: the lower process id stays.
-        let a = InstanceRule.Instance(pid: 950, launched: nil), b = InstanceRule.Instance(pid: 951, launched: nil)
-        #expect(InstanceRule.yields(a, to: [a, b]) == nil)
-        #expect(InstanceRule.yields(b, to: [a, b]) == a)
-        // One time unknown: the one checking gives way, whichever it is.
-        #expect(InstanceRule.yields(first, to: [first, a]) == a)
-        #expect(InstanceRule.yields(a, to: [first, a]) == first)
     }
 }

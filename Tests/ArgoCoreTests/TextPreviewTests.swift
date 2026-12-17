@@ -22,6 +22,13 @@ import Testing
         #expect(p.runs == [.plain("Due Dec 1 at noon")])
     }
 
+    /// Asterisks in inline code or a link label are text; bold around a mention still goes.
+    @Test func boldMarkersSkipCodeAndTokens() {
+        #expect(TextPreview.parse("run `rm *.tmp *.log` now").runs == [.plain("run "), .code("rm *.tmp *.log"), .plain(" now")])
+        #expect(TextPreview.parse("see <https://example.com|*a* and *b*>").runs == [.plain("see *a* and *b*")])
+        #expect(TextPreview.parse("*ping <@U1|Ada>* please").runs == [.plain("ping "), .mention("@Ada"), .plain(" please")])
+    }
+
     @Test func anEmailIsNotAMention() {
         let p = TextPreview.parse("Write to ana@corp.example, cc @sam")
         #expect(p.runs == [.plain("Write to ana@corp.example, cc "), .mention("@sam")])

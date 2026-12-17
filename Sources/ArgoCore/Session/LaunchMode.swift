@@ -41,8 +41,9 @@ public enum LaunchMode: Equatable, Sendable {
 
 /// Which of several running Argo processes stays. A running Argo checked when it started, so
 /// any other one found now came first, except when two start together: then the one launched
-/// earlier stays (the lower process id when both times match or neither is known). The one
-/// checking gives way when only one of the two times is known.
+/// earlier stays (the lower process id when both times match or neither is known). When only one
+/// of the two times is known, the one with the known time stays: both sides reach the same
+/// answer, so exactly one of two processes started together exits.
 public enum InstanceRule {
     public struct Instance: Equatable, Sendable {
         public var pid: Int32
@@ -59,7 +60,8 @@ public enum InstanceRule {
             switch (a.launched, b.launched) {
             case let (x?, y?): (x, a.pid) < (y, b.pid)
             case (nil, nil): a.pid < b.pid
-            default: true
+            case (_?, nil): true
+            case (nil, _?): false
             }
         }
         return others.first { $0.pid != own.pid && precedes($0, own) }

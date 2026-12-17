@@ -83,6 +83,7 @@ public actor SlackReader {
     /// Profile photos for up to four user ids in one execute
     /// (docs/Slack through the gateway.md "Profile photos"). Every id gets a result.
     public func avatars(_ ids: [String]) async throws -> [String: AvatarLookup.Result] {
+        if ids.isEmpty { return [:] }
         let js = try CodeMode.batchScript(tool: AvatarLookup.tool, argumentsList: ids.map(AvatarLookup.arguments))
         try await ensureSlackServer()
         return try AvatarLookup.parse(try await execute(js), ids: ids)

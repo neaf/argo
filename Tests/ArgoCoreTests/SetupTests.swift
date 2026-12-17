@@ -37,6 +37,24 @@ import Testing
         return flow
     }
 
+    @Test func foundAddressFillsTheFieldAndChecks() async throws {
+        let found = [URL(string: "https://mcp-gateway.northwind.example/mcp")!]
+        let checked = Log()
+        let backend = ScriptedBackend(onCheck: { checked.add($0.absoluteString); return .unreachable },
+                                      onSuggestions: { found })
+        let flow = SetupFlow(backend: backend, connect: { _, _, _ in .connected })
+        for _ in 0..<100 where flow.snapshot.found.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(flow.snapshot.suggestions == found)
+        flow.use(found[0])
+        #expect(flow.snapshot.address == found[0].absoluteString)
+        #expect(flow.snapshot.suggestions.isEmpty)  // the one in the field is not offered again
+        for _ in 0..<100 where flow.snapshot.stage != .connect || flow.snapshot.problem == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(checked.all == [found[0].absoluteString])
+        #expect(flow.snapshot.problem == .message(.unreachable(host: "mcp-gateway.northwind.example")))
+    }
+
     @Test func opensWithAProblemAlreadyShown() {
         let flow = SetupFlow(backend: backend(Log()), connect: ConnectCalls().connect,
                              problem: .message(.connectionUnreadable))

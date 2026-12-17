@@ -30,7 +30,7 @@ The shape comes from the code and a fictional fixture; it is `unverified` agains
 What Argo keeps:
 - entries of type `http` or `streamable-http` (any letter case) whose `url` is `https://`;
 - only when the address has no query and no user or password part (either may hold a key), and passes the address rules ([MCP gateway](MCP%20gateway.md) "Address rules");
-- in file order (servers by name), duplicates removed (host letter case and one trailing slash do not count), at most three.
+- in a fixed order, not the file's: the user servers by name, then each project's servers (projects by path, servers by name), then each project's `.mcp.json` servers in the same order; duplicates removed (host letter case and one trailing slash do not count), at most three.
 
 Argo never reads `headers` or `env`. A missing or malformed file gives no suggestions, never an error.
 

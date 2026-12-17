@@ -50,15 +50,27 @@ public enum GatewayError: Error, Equatable, Sendable, CustomStringConvertible {
     /// No answer from the browser sign-in in time (the page was closed, or never finished).
     case signInTimedOut
 
+    /// Never holds text the server sent: a server that echoes the request in its error body
+    /// would put the bearer token there. `detail` adds that text, for `argo-probe -v` only.
     public var description: String {
         switch self {
         case .signedOut: "signed out"
-        case .http(let code, let body): "HTTP \(code): \(body.prefix(200))"
-        case .rpc(let code, let msg): "JSON-RPC \(code): \(msg)"
-        case .tool(let msg): "tool error: \(msg.prefix(300))"
+        case .http(let code, _): "HTTP \(code)"
+        case .rpc(let code, _): "JSON-RPC error \(code)"
+        case .tool: "tool error"
         case .invalidResponse(let msg): "invalid response: \(msg)"
         case .oauth(let msg): "OAuth: \(msg)"
         case .signInTimedOut: "timed out waiting for the browser sign-in"
+        }
+    }
+
+    /// `description` plus the server's text, cut short. May hold anything the server echoed.
+    public var detail: String {
+        switch self {
+        case .http(_, let body) where !body.isEmpty: "\(description): \(body.prefix(200))"
+        case .rpc(_, let msg) where !msg.isEmpty: "\(description): \(msg.prefix(200))"
+        case .tool(let msg) where !msg.isEmpty: "\(description): \(msg.prefix(300))"
+        default: description
         }
     }
 }
