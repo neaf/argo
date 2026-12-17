@@ -49,6 +49,8 @@ final class AppModel {
     private(set) var avatarToken = 0
     private(set) var now = Date()
     var maxListHeight: CGFloat = 540
+    /// The list's last measured content height, kept while the window is folded (not observed).
+    @ObservationIgnored var listContentHeight: CGFloat = 0
     /// Moves the panel when the header is dragged (set by AppDelegate; nil offscreen).
     @ObservationIgnored var panelDrag: PanelDrag?
 

@@ -19,7 +19,14 @@ struct ItemList: View {
 
     @Environment(\.offscreen) private var offscreen
     @ViewState private var frames: [DisplayRow.ID: CGRect] = [:]
-    @ViewState private var contentHeight: CGFloat = 0
+    @ViewState private var contentHeight: CGFloat
+
+    /// Starts at the height measured last time, so reopening the window lays the list out once
+    /// at its real size instead of at full content height first.
+    init(model: AppModel) {
+        self.model = model
+        _contentHeight = ViewState(initialValue: model.listContentHeight)
+    }
 
     private var viewport: CGFloat { min(contentHeight, model.maxListHeight) }
 
@@ -32,7 +39,10 @@ struct ItemList: View {
                     MainActor.assumeIsolated { frames = value; markVisibleSeen() }
                 }
                 .onPreferenceChange(ContentHeight.self) { value in
-                    MainActor.assumeIsolated { contentHeight = value }
+                    MainActor.assumeIsolated {
+                        contentHeight = value
+                        model.listContentHeight = value
+                    }
                 }
                 .overlay(alignment: .bottom) {
                     let below = outOfView(below: true)

@@ -198,17 +198,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.imagePosition = .imageLeading
             button.target = self
             button.action = #selector(statusClicked(_:))
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            // Act on the press, as the system's own menu-bar items do, not on the release.
+            button.sendAction(on: [.leftMouseDown, .rightMouseDown])
         }
         menu.delegate = self
         updateChrome()
+        refreshLaunchAtLogin()
+    }
+
+    /// Launch at Login as last read; reading `SMAppService` costs a round trip to a system
+    /// service, so it is read off the main thread and never while the menu opens.
+    private var launchesAtLogin = false
+
+    private func refreshLaunchAtLogin() {
+        Task {
+            let on = await Task.detached { SMAppService.mainApp.status == .enabled }.value
+            self.launchesAtLogin = on
+        }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        refreshLaunchAtLogin()
     }
 
     @objc private func statusClicked(_ sender: NSStatusBarButton) {
         let event = NSApp.currentEvent
         let mods = event?.modifierFlags.intersection(.deviceIndependentFlagsMask) ?? []
         // macOS keeps Cmd+click on menu-bar items for moving them, so Option+click opens the menu.
-        if event?.type == .rightMouseUp || !mods.isDisjoint(with: [.option, .control, .command]) {
+        if event?.type == .rightMouseDown || !mods.isDisjoint(with: [.option, .control, .command]) {
             statusItem.menu = menu
             sender.performClick(nil)  // opens the menu under the item; returns when it closes
             statusItem.menu = nil
@@ -266,7 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         let login = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
         login.target = self
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        login.state = launchesAtLogin ? .on : .off
         menu.addItem(login)
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit Argo", action: #selector(quit), keyEquivalent: "q")
@@ -287,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let service = SMAppService.mainApp
         do {
             if service.status == .enabled { try service.unregister() } else { try service.register() }
+            launchesAtLogin = service.status == .enabled
         } catch {
             let alert = NSAlert()
             alert.messageText = "Couldn't change Launch at Login"

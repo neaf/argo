@@ -268,10 +268,9 @@ private struct Face: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let _ = model.avatarToken
         ZStack {
             shape.fill(Theme.rule)
-            if let image = PhotoCache.image(model.avatarFile(userId)) {
+            if let image = PhotoCache.image(model.avatarFile(userId), token: model.avatarToken) {
                 Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
             } else if model.samplePortrait(userId) {
                 Portrait(name: name)
@@ -289,16 +288,28 @@ private struct Face: View {
 }
 
 /// Decoded photos, by file path and modification date (a refreshed photo replaces the file).
+/// The file is looked at again only when `token` (the model's avatar token) changes, so drawing
+/// the list, as when the window unfolds, touches no files.
 @MainActor enum PhotoCache {
-    private static var images: [String: NSImage] = [:]
+    private struct Entry {
+        let token: Int
+        let modified: Date?
+        let image: NSImage
+    }
 
-    static func image(_ url: URL?) -> NSImage? {
+    private static var images: [String: Entry] = [:]
+
+    static func image(_ url: URL?, token: Int) -> NSImage? {
         guard let url else { return nil }
+        let cached = images[url.path]
+        if let cached, cached.token == token { return cached.image }
         let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        let key = "\(url.path)|\(modified?.timeIntervalSince1970 ?? 0)"
-        if let hit = images[key] { return hit }
+        if let cached, cached.modified == modified {
+            images[url.path] = Entry(token: token, modified: modified, image: cached.image)
+            return cached.image
+        }
         guard let image = NSImage(contentsOf: url) else { return nil }
-        images[key] = image
+        images[url.path] = Entry(token: token, modified: modified, image: image)
         return image
     }
 }
