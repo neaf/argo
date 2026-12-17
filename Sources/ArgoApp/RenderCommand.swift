@@ -60,18 +60,13 @@ enum RenderCommand {
     private static func renderSetup(_ out: (AppModel, String, Bool) -> Void) {
         let address = "https://mcp-gateway.northwind.example/mcp"
         let host = "mcp-gateway.northwind.example"
-        let connections = FakeSetup.connections
         func setup(_ name: String, _ snapshot: SetupFlow.Snapshot, source: ListSource? = nil) {
-            let model = AppModel(source: source)
-            let flow = SetupFlow(backend: FakeSetup.backend(found: []), connections: connections)
-            flow.debugSet(snapshot)
-            model.beginSetup(flow)
-            out(model, "setup-\(name)", false)
+            out(AppModel(source: source, setup: snapshot), "setup-\(name)", false)
         }
+        let typo = SetupFlow.Problem.message(.unreachable(host: "mcp-gatway.northwind.example"))
         setup("welcome", .init())
         setup("welcome-found", .init(found: FakeSetup.found))
-        setup("unreachable-found", .init(address: "https://mcp-gatway.northwind.example/mcp",
-                                         problem: .unreachable(host: "mcp-gatway.northwind.example"),
+        setup("unreachable-found", .init(address: "https://mcp-gatway.northwind.example/mcp", problem: typo,
                                          found: FakeSetup.found))
         setup("filled", .init(address: address))
         setup("checking", .init(stage: .checking, address: address, host: host))
@@ -79,11 +74,15 @@ enum RenderCommand {
         setup("keychain", .init(stage: .saving, address: address, host: host))
         setup("slack", .init(stage: .slack, address: address, host: host))
         setup("approval", .init(stage: .approval, address: address, host: host))
-        setup("unreachable", .init(address: "https://mcp-gatway.northwind.example/mcp",
-                                   problem: .unreachable(host: "mcp-gatway.northwind.example")))
-        setup("notmcp", .init(address: "https://www.northwind.example", problem: .notMCP))
+        setup("unreachable", .init(address: "https://mcp-gatway.northwind.example/mcp", problem: typo))
+        setup("notmcp", .init(address: "https://www.northwind.example", problem: .message(.notMCP)))
         setup("timedout", .init(stage: .timedOut, address: address, host: host))
+        setup("approval-timedout", .init(stage: .approvalTimedOut, address: address, host: host))
         setup("noslack", .init(stage: .noSlack, address: address, host: host))
+        let current = FakeSource(scenario: .few, arrivalsEvery: 3600)
+        setup("confirm", .init(stage: .confirmNewList(openCount: current.snapshot.rows.count,
+                                                      oldHost: FakeSetup.listEndpoint.host ?? ""),
+                               address: address, host: host, isChange: true), source: current)
         setup("found", .init(stage: .found, address: address, host: host, signedInAs: "Sam Keller"),
               source: FakeSource(scenario: .few, arrivalsEvery: 3600))
         setup("found-lookingback", .init(stage: .found, address: address, host: host, signedInAs: "Sam Keller"))

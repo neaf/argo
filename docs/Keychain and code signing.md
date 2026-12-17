@@ -22,6 +22,8 @@ Argo holds one login per gateway endpoint, in one blob. Code: `Sources/ArgoCore/
 
 A login is used only for the endpoint it is stored under: the token for one gateway is never sent to another, and a sign-in at a new gateway leaves the other logins as they are. Signing out deletes only that endpoint's login; when no login is left the Keychain item or the file is deleted. A sign-out while a refresh or a sign-in runs wins: Argo counts the deletes per endpoint and drops a save that started before the last one. Tested in `Tests/ArgoCoreTests/LoginTests.swift` and `Tests/ArgoCoreTests/GatewayTests.swift`.
 
+Change connection signs in to the new gateway under its own endpoint while the current list goes on with its login. Once the new list starts, Argo deletes the old endpoint's login and every login that setup run made for an endpoint no list uses; Cancel deletes the logins setup made for endpoints other than the current one. A first setup that signed in but did not finish keeps its login, and the next setup fills its address in. Code: `Sources/ArgoCore/Session/ConnectionManager.swift` `ConnectionManager`; tests `ConnectionManagerTests` in `Tests/ArgoCoreTests/ConnectionManagerTests.swift`.
+
 | Stored blob | What Argo does |
 |---|---|
 | the shape above | reads it |

@@ -12,8 +12,11 @@ import Foundation
 ///
 /// Every task it starts is stored here; `close()` cancels and awaits them all and revokes the
 /// state file, so a closed session never writes or calls back.
-@MainActor public final class ConnectionSession: ListSource {
+@MainActor public final class ConnectionSession: ManagedSession {
     public var onChange: (() -> Void)?
+
+    /// The endpoint, and the Slack user once whoami answered or the saved list named one.
+    public var owner: ConnectionOwner { state.owner ?? ConnectionOwner(endpoint: endpoint) }
 
     /// How long a one-time note about the saved list (`unreadable`, `setAside`) stays.
     static let noticeDuration: TimeInterval = 300
@@ -221,8 +224,8 @@ import Foundation
 
     // MARK: Start, stop, close
 
-    /// Shows the saved list and starts polling if this endpoint has a login (call at launch, and
-    /// again to resume after `stop()`). Signed out, it opens the sign-in once by itself, then
+    /// Shows the saved list and starts polling if this endpoint has a login (the manager calls it
+    /// once; a sign-in calls it again). Signed out, it opens the sign-in once by itself, then
     /// waits for `signIn()`.
     public func start() {
         guard !closed else { return }
@@ -234,8 +237,8 @@ import Foundation
         startLoop()
     }
 
-    /// Pauses polling; `start()` resumes it.
-    public func stop() {
+    /// Ends the poll loop (Sign Out, and a sign-in that starts a fresh one).
+    private func stop() {
         loop?.cancel()
         loop = nil
     }

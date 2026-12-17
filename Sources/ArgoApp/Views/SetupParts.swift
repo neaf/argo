@@ -2,117 +2,11 @@ import AppKit
 import ArgoCore
 import SwiftUI
 
-/// The setup card inside the floating window, from the first open to the result step. One MCP
-/// gateway only.
-struct SetupCard: View {
-    let model: AppModel
-    let setup: SetupFlow.Snapshot
+// The setup card's parts: text, buttons, the address helpers, the progress list, the confirm
+// and result steps.
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            content
-        }
-        .padding(14)
-        .frame(width: Theme.width, alignment: .leading)
-    }
-
-    private var flow: SetupFlow? { model.setupFlow }
-
-    @ViewBuilder private var content: some View {
-        switch setup.stage {
-        case .connect: connect
-        case .checking:
-            Title("Checking the gateway")
-            Para(Text(setup.host).fontWeight(.bold).foregroundColor(Theme.ink))
-            ProgressList(rows: setup.progress)
-            Actions { Button("Cancel", action: model.setupCancel).buttonStyle(OutlineButtonStyle()) }
-        case .browser:
-            Title("Finish signing in in your browser")
-            Para(Text("Your browser shows the sign-in page of ") + Text(setup.host).fontWeight(.bold).foregroundColor(Theme.ink)
-                 + Text(". Come back here when it says you can close it."))
-            ProgressList(rows: setup.progress)
-            Actions {
-                Button("Cancel", action: model.setupCancel).buttonStyle(OutlineButtonStyle())
-                Button("Open again") { flow?.openAgain() }.buttonStyle(OutlineButtonStyle())
-            }
-        case .saving, .slack:
-            Title("Connecting to Slack")
-            Para(Text("Signed in to ") + Text(setup.host).fontWeight(.bold).foregroundColor(Theme.ink) + Text("."))
-            if LoginStorage.kind == .keychain { KeychainNote() }  // dev builds keep the login in a file: no prompt
-            ProgressList(rows: setup.progress)
-            Actions { Button("Cancel", action: model.setupCancel).buttonStyle(OutlineButtonStyle()) }
-        case .approval:
-            Title("One more page in your browser")
-            Para(Text("Slack asks whether your company's gateway may use Slack for you. Allow it there: that is what lets Argo see your mentions and DMs. Argo only ever reads, whatever the page lists. It checks again every few seconds."))
-            ProgressList(rows: setup.progress)
-            Actions {
-                Button("Cancel", action: model.setupCancel).buttonStyle(OutlineButtonStyle())
-                Button("Open again") { flow?.openAgain() }.buttonStyle(OutlineButtonStyle())
-            }
-        case .timedOut:
-            Title("Sign-in timed out")
-            Para(Text("Argo got no answer from the browser in 5 minutes. If you closed the sign-in page, open it again."))
-            ProgressList(rows: setup.progress)
-            Actions {
-                Button("Change connection") { flow?.changeConnection() }.buttonStyle(OutlineButtonStyle())
-                Button("Sign in to Slack") { flow?.openAgain() }.buttonStyle(PrimaryButtonStyle())
-            }
-        case .noSlack:
-            Title("This gateway has no Slack")
-            Para(Text("You are signed in to ") + Text(setup.host).fontWeight(.bold).foregroundColor(Theme.ink)
-                 + Text(", but it offers no Slack server."))
-            Para(Text("Argo can't read Slack here. Ask the team that runs your gateway to add Slack."))
-            Actions {
-                Button("Change connection") { flow?.changeConnection() }.buttonStyle(OutlineButtonStyle())
-                Button("Check again") { flow?.checkAgain() }.buttonStyle(PrimaryButtonStyle())
-            }
-        case .found: FoundStep(model: model, setup: setup)
-        }
-    }
-
-    @ViewBuilder private var connect: some View {
-        if setup.isChange {
-            Title("Change connection")
-            Para(Text("Your list stays until the new sign-in works."))
-        } else {
-            Title("Argo keeps a list of what waits for you in Slack")
-            Para(Text("Every mention and direct message to you stays on the list until you mark it addressed."))
-        }
-        Text("Your company's MCP gateway")
-            .font(Theme.ui(12, .semibold))
-            .padding(.top, 2)
-        Text("Your company gives you one address for its MCP tools. Paste it here.")
-            .font(Theme.ui(11.5))
-            .foregroundStyle(Theme.ink2)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 2)
-        if !setup.suggestions.isEmpty {
-            FoundInClaude(urls: setup.suggestions) { flow?.use($0) }
-                .padding(.top, 8)
-        }
-        AddressField(model: model, setup: setup)
-            .padding(.top, 8)
-        WhereToFind()
-            .padding(.top, 7)
-        if let problem = setup.problem {
-            Alert(problem: problem)
-        }
-        Promise()
-        Actions {
-            if setup.isChange {
-                Button("Cancel", action: model.setupCancel).buttonStyle(OutlineButtonStyle())
-            }
-            Button("Sign in to Slack") { flow?.submit() }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(setup.address.trimmingCharacters(in: .whitespaces).isEmpty)
-        }
-    }
-}
-
-// MARK: Parts
-
-/// `.setup h4`.
-private struct Title: View {
+/// The card's heading.
+struct Title: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
@@ -123,8 +17,8 @@ private struct Title: View {
     }
 }
 
-/// `.setup p`.
-private struct Para: View {
+/// A paragraph of the card's text.
+struct Para: View {
     let text: Text
     init(_ text: Text) { self.text = text }
     var body: some View {
@@ -137,7 +31,7 @@ private struct Para: View {
     }
 }
 
-/// `.acts-row`: buttons at the card's bottom right, with an optional note on the left.
+/// Buttons at the card's bottom right, with an optional note on the left.
 struct Actions<Content: View>: View {
     var note: String?
     @ViewBuilder var content: Content
@@ -157,49 +51,9 @@ struct Actions<Content: View>: View {
     }
 }
 
-/// The address field: a plain text field on the darker green, mono like an address.
-private struct AddressField: View {
-    let model: AppModel
-    let setup: SetupFlow.Snapshot
-    @Environment(\.offscreen) private var offscreen
-
-    static let placeholder = "https://mcp-gateway.example.com/mcp"
-
-    var body: some View {
-        let bad: Bool = switch setup.problem {
-        case .invalid?, .unreachable?, .notMCP?: true
-        default: false
-        }
-        Group {
-            if offscreen {
-                // ImageRenderer can't draw the AppKit field: the same text, drawn.
-                Text(setup.address.isEmpty ? Self.placeholder : setup.address)
-                    .foregroundStyle(setup.address.isEmpty ? Theme.ink3 : Theme.ink)
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                TextField("", text: Binding(get: { setup.address }, set: { model.setupFlow?.setAddress($0) }),
-                          prompt: Text(Self.placeholder).foregroundStyle(Theme.ink3))
-                    .textFieldStyle(.plain)
-                    .foregroundStyle(Theme.ink)
-                    .autocorrectionDisabled()
-                    .onSubmit { model.setupFlow?.submit() }
-                    .accessibilityLabel("Your company's MCP gateway address")
-            }
-        }
-        .font(Theme.mono(11.5))
-        .padding(.horizontal, 8)
-        .frame(height: 28)
-        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.panel2))
-        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .strokeBorder(bad ? Theme.bad : (setup.address.isEmpty ? Theme.ruleStrong : Theme.ink3), lineWidth: 1))
-    }
-}
-
 /// Gateways found in Claude Code's config: one line each, host first, "Use" fills
 /// the field and checks the address.
-private struct FoundInClaude: View {
+struct FoundInClaude: View {
     let urls: [URL]
     let use: (URL) -> Void
 
@@ -236,7 +90,7 @@ private struct FoundInClaude: View {
 }
 
 /// Under the field: where the address lives in Claude Code, with the command to copy.
-private struct WhereToFind: View {
+struct WhereToFind: View {
     static let command = "claude mcp list"
     @ViewState private var copied = false
 
@@ -272,9 +126,9 @@ private struct WhereToFind: View {
     }
 }
 
-/// `.alert`: what went wrong and the fix. Red text does not read on the green, so the lamp
-/// carries the alarm.
-private struct Alert: View {
+/// What went wrong and the fix. Red text does not read on the green, so the lamp carries the
+/// alarm.
+struct SetupAlert: View {
     let problem: SetupFlow.Problem
 
     var body: some View {
@@ -295,23 +149,22 @@ private struct Alert: View {
     private var headline: String {
         switch problem {
         case .invalid: "This is not a web address."
-        case .unreachable(let host): "Can't reach \(host)."
-        case .notMCP: "This address is not an MCP server."
-        case .failed(let text): text
+        case .message(let message): message.text
         }
     }
 
     private var fix: String {
         switch problem {
         case .invalid: "Paste the full address, like \(AddressField.placeholder)."
-        case .unreachable, .notMCP: "Check the address. Your company's IT team can give you the right one."
-        case .failed: "Try again, or check the address."
+        case .message(.unreachable), .message(.notMCP):
+            "Check the address. Your company's IT team can give you the right one."
+        case .message: "Try again, or check the address."
         }
     }
 }
 
-/// `.promise`: the read-only promise under the field.
-private struct Promise: View {
+/// The read-only promise under the field.
+struct Promise: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             SetupGlyph.shield
@@ -332,8 +185,8 @@ private struct Promise: View {
     }
 }
 
-/// `.calm`: one line before macOS's keychain prompt, which Argo cannot word.
-private struct KeychainNote: View {
+/// One line before macOS's keychain prompt, which Argo cannot word.
+struct KeychainNote: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             SetupGlyph.shield
@@ -357,8 +210,8 @@ private struct KeychainNote: View {
     }
 }
 
-/// `.progress`: each step done (green tick), running (spinner) or to come (ring).
-private struct ProgressList: View {
+/// Each step done (green tick), running (spinner) or to come (ring).
+struct ProgressList: View {
     let rows: [(mark: SetupFlow.Mark, text: String)]
 
     var body: some View {
@@ -388,7 +241,7 @@ private struct ProgressList: View {
     }
 }
 
-/// `.spin`: a ring with a light quarter, turning once a second (still when motion is reduced).
+/// A ring with a light quarter, turning once a second (still when motion is reduced).
 private struct Spinner: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var turning = false
@@ -407,8 +260,30 @@ private struct Spinner: View {
     }
 }
 
+/// The confirm step of a connection that starts a new list while the current one has rows
+/// waiting. The old list is not deleted: its file is set aside next to the new one
+/// (docs/Data files.md "State").
+struct ConfirmNewList: View {
+    let model: AppModel
+    let count: Int
+    let oldHost: String
+    let newHost: String
+
+    var body: some View {
+        Title("Start a new list?")
+        Para(Text("Your list from ") + Text(oldHost).fontWeight(.bold).foregroundColor(Theme.ink)
+             + Text(" has \(count) \(count == 1 ? "item" : "items") waiting. ")
+             + Text(newHost).fontWeight(.bold).foregroundColor(Theme.ink)
+             + Text(" starts a new list; Argo keeps the old one in a file and stops showing it."))
+        Actions {
+            Button("Cancel", action: model.setupCancel).buttonStyle(OutlineButtonStyle())
+            Button("Start new list") { model.setupFlow?.confirmNewList() }.buttonStyle(PrimaryButtonStyle())
+        }
+    }
+}
+
 /// The result step: who is signed in, what the 24-hour look-back found, Launch at Login.
-private struct FoundStep: View {
+struct FoundStep: View {
     let model: AppModel
     let setup: SetupFlow.Snapshot
 
@@ -477,7 +352,7 @@ private struct PulsingDash: View {
     }
 }
 
-/// `.check`: a white square with a dark tick, and its label; the whole line toggles.
+/// A white square with a dark tick, and its label; the whole line toggles.
 private struct CheckBox: View {
     let on: Bool
     let label: String
@@ -507,7 +382,7 @@ private struct CheckBox: View {
     }
 }
 
-/// The step strip at the card's foot (`.readout.steps`): 1 Connect, 2 Sign in, 3 Check.
+/// The step strip at the card's foot: 1 Connect, 2 Sign in, 3 Check.
 struct StepStrip: View {
     /// Index of the current step; 3 when all are done.
     let step: Int
@@ -537,7 +412,7 @@ struct StepStrip: View {
     }
 }
 
-/// `.primary`: the white button (one per card).
+/// The white button (one per card).
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         StyleBody(configuration: configuration)
@@ -565,7 +440,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 }
 
 enum SetupGlyph {
-    /// The storyboard's shield with a tick (`SHIELD`).
+    /// A shield with a tick: the read-only promise.
     static let shield = VectorIcon(viewBox: CGSize(width: 12, height: 12)) { p in
         p.move(to: pt(6, 1.2)); p.addLine(to: pt(10, 2.7)); p.addLine(to: pt(10, 5.7))
         p.addQuadCurve(to: pt(6, 10.8), control: pt(10, 9.6))

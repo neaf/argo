@@ -223,3 +223,41 @@ final class Recorder: @unchecked Sendable {
     func add(_ ids: [String]) { lock.withLock { list.append(ids) } }
     var batches: [[String]] { lock.withLock { list } }
 }
+
+/// Lines a stub writes as it is called, in order.
+final class Log: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    func add(_ s: String) { lock.withLock { lines.append(s) } }
+    var all: [String] { lock.withLock { lines } }
+    func count(_ s: String) -> Int { all.filter { $0 == s }.count }
+}
+
+/// Setup answers from closures. The defaults: every address is a gateway, the sign-in saves at
+/// once, Slack is ready and answers, the user is `U1` "Ada Quill", nothing opens, no suggestions.
+struct ScriptedBackend: SetupBackend {
+    var onCheck: @Sendable (URL) async -> AddressCheckResult = { .ok($0) }
+    var onSignIn: @Sendable (URL, @escaping @Sendable () async -> Void) async throws -> Void = { _, save in await save() }
+    var onSlack: @Sendable (URL) async throws -> SlackAccessResult = { _ in .ready }
+    var onAnswers: @Sendable (URL) async -> Bool = { _ in true }
+    var onWhoami: @Sendable (URL) async throws -> (id: String, name: String) = { _ in ("U1", "Ada Quill") }
+    var onOpen: @Sendable (URL) -> Void = { _ in }
+    var onSuggestions: @Sendable () async -> [URL] = { [] }
+    var onGateway: @Sendable (URL) async -> Gateway? = { _ in nil }
+
+    func check(_ url: URL) async -> AddressCheckResult { await onCheck(url) }
+    func signIn(_ endpoint: URL, beforeSave: @escaping @Sendable () async -> Void) async throws {
+        try await onSignIn(endpoint, beforeSave)
+    }
+    func slackAccess(_ endpoint: URL) async throws -> SlackAccessResult { try await onSlack(endpoint) }
+    func slackAnswers(_ endpoint: URL) async -> Bool { await onAnswers(endpoint) }
+    func whoami(_ endpoint: URL) async throws -> (id: String, name: String) { try await onWhoami(endpoint) }
+    func open(_ url: URL) { onOpen(url) }
+    func suggestions() async -> [URL] { await onSuggestions() }
+    func gateway(_ endpoint: URL) async -> Gateway? { await onGateway(endpoint) }
+}
+
+/// Waits up to about a second for a flow to reach `stage`.
+@MainActor func waitFor(_ flow: SetupFlow?, _ stage: SetupFlow.Stage) async {
+    for _ in 0..<200 where flow?.snapshot.stage != stage { try? await Task.sleep(for: .milliseconds(5)) }
+}

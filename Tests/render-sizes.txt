@@ -6,9 +6,11 @@ few 904 1110
 pill 904 160
 pill-signedout 904 160
 setup-approval 904 733
+setup-approval-timedout 904 737
 setup-browser 904 698
 setup-change 904 848
 setup-checking 904 582
+setup-confirm 904 512
 setup-filled 904 883
 setup-found 904 660
 setup-found-lookingback 904 660

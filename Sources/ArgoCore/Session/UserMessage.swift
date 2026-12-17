@@ -17,10 +17,19 @@ public enum UserMessage: Equatable, Sendable {
     case newerVersion
     case unreadable
     case setAside
+    /// Setup only: the address answered, but not as a gateway Argo can sign in to.
+    case notMCP
+    /// `connection.json` exists but cannot be read; setup opens with this line.
+    case connectionUnreadable
+    /// Setup found the connection but could not write `connection.json`.
+    case connectionNotSaved
 
     public var text: String {
         switch self {
         case .unreachable(let host): "Can't reach \(host)."
+        case .notMCP: "This address is not an MCP gateway."
+        case .connectionUnreadable: "Argo can't read its saved connection."
+        case .connectionNotSaved: "Argo can't save this connection."
         case .noSlack: "This gateway offers no Slack."
         case .signedOut: "Signed out of Slack."
         case .slackUnreachable: "Can't check Slack right now."

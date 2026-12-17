@@ -5,11 +5,12 @@ import Foundation
 /// All names and text are fictional. Never touches the network, the Keychain or Application
 /// Support: state lives in memory, photos are drawn (`Photo.sample`).
 @MainActor
-final class FakeSource: ListSource {
+final class FakeSource: ManagedSession {
     enum Scenario: String { case busy, few, empty, signedout }
 
     private(set) var status: SourceStatus
     var onChange: (() -> Void)?
+    let owner: ConnectionOwner
 
     private var state = ListState()
     private var last: AddressedAction?
@@ -32,13 +33,14 @@ final class FakeSource: ListSource {
     }
 
     /// Reads `--fake` and its optional scenario from the launch arguments.
-    static func fromArguments(_ args: [String]) -> FakeSource? {
+    static func scenario(fromArguments args: [String]) -> Scenario? {
         guard let i = args.firstIndex(of: "--fake") else { return nil }
         let next = args.indices.contains(i + 1) ? args[i + 1] : ""
-        return FakeSource(scenario: Scenario(rawValue: next) ?? .busy)
+        return Scenario(rawValue: next) ?? .busy
     }
 
-    init(scenario: Scenario, arrivalsEvery seconds: Double = 30) {
+    init(scenario: Scenario, arrivalsEvery seconds: Double = 30, endpoint: URL = FakeSetup.listEndpoint) {
+        owner = ConnectionOwner(endpoint: endpoint)
         let now = Date()
         switch scenario {
         case .busy: state.merge(Self.few(now) + Self.more(now))
@@ -74,6 +76,15 @@ final class FakeSource: ListSource {
     }
 
     func signOut() {}
+
+    /// Arrivals start in `init`, so renders show the same rows without a start.
+    func start() {}
+
+    func close() async {
+        onChange = nil
+        arrivals?.cancel()
+        signingIn?.cancel()
+    }
 
     private func startArrivals(every seconds: Double) {
         arrivals?.cancel()

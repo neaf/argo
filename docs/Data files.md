@@ -80,11 +80,11 @@ The shape is Swift's synthesized `Codable` for an enum case with one unlabeled v
 
 | File on disk | What Argo does |
 |---|---|
-| absent | first open: setup runs |
+| absent | first open: setup runs, its address filled in from a stored login when there is one |
 | the shape above | starts the list on that gateway |
 | cannot be read or does not decode | left as it is; setup runs and says "Argo can't read its saved connection."; the file is replaced only when setup saves a new connection. `argo-probe` stops with the error unless `--gateway` names an address |
 
-Pinned by `Tests/ArgoCoreTests/FormatTests.swift`.
+Setup writes the file once Slack answers, before the old list stops. A write that fails shows "Argo can't save this connection." on the address step and the old list goes on as it was. Code: `Sources/ArgoCore/Session/ConnectionManager.swift` `ConnectionManager`; tests `ConnectionManagerTests` in `Tests/ArgoCoreTests/ConnectionManagerTests.swift`. The format is pinned by `Tests/ArgoCoreTests/FormatTests.swift`.
 
 ## Avatars
 

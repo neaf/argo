@@ -107,39 +107,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             RenderCommand.run(into: args[i + 1])
             exit(0)
         }
-        // `--fake` never touches the Keychain login, state.json or connection.json: only
-        // ConnectionSession and the live setup do. `--fake setup` walks setup with scripted
-        // answers (`--fake setup none`: nothing found in Claude Code's config).
-        if let i = args.firstIndex(of: "--fake") {
-            isFake = true
-            if args.indices.contains(i + 1), args[i + 1] == "setup" {
-                if args.indices.contains(i + 2), args[i + 2] == "none" { fakeFound = [] }
-                model = AppModel(source: nil)
-                beginSetup(isChange: false)
-            } else {
-                model = AppModel(source: FakeSource.fromArguments(args)!)
-                model.connectionHost = "mcp-gateway.example.com"
-            }
-        } else {
-            model = AppModel(source: nil)
-            do {
-                if let connection = try connections.load() {
-                    // Set up before: the list starts at once, and a login that stopped working
-                    // opens the sign-in by itself.
-                    startList(connection)
-                } else {
-                    // First open: no sign-in opens by itself until setup has a connection.
-                    beginSetup(isChange: false)
-                }
-            } catch {
-                // The file stays as it is until setup saves a new connection.
-                beginSetup(isChange: false, problem: .failed("Argo can't read its saved connection."))
-            }
-        }
-        if !isFake {
+        model = AppModel(source: nil)
+        let manager = args.contains("--fake") ? fakeManager(args) : liveManager()
+        self.manager = manager
+        model.manager = manager
+        manager.onSessionChange = { [weak self] in self?.sessionChanged() }
+        manager.onSetupChange = { [weak self] in self?.setupChanged() }
+        if !args.contains("--fake") {
             model.applyLaunchAtLogin = { [weak self] on in self?.setLaunchAtLogin(on) }
         }
-        model.onSetupCancelled = { [weak self] in self?.live?.start() }
+        manager.launch()
         model.panelDrag = makePanelDrag()
         buildPanel()
         buildStatusItem()
@@ -155,66 +132,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Connection and setup
 
-    private var isFake = false
-    private var live: ConnectionSession?
-    /// Closes the replaced session, then starts the new one; a newer start waits for it first.
-    private var listStart: Task<Void, Never>?
-    /// The real data folder; read only on the live paths, never in `--fake` or `--render-png` runs.
-    private lazy var paths = ArgoPaths.live()
-    /// The one login vault, shared by the list and setup; built only on the live paths.
-    private lazy var vault = LoginStorage.vault(paths: paths)
-    private var connections: ConnectionFile { isFake ? fakeConnections : ConnectionFile(url: paths.connection) }
-    private lazy var fakeConnections = FakeSetup.connections
-    private var fakeFound = FakeSetup.found
+    /// Owns the current list and setup; every connection change goes through it.
+    private var manager: ConnectionManager!
 
-    /// The list on a saved connection.
-    private func startList(_ connection: Connection) {
-        model.connectionHost = connection.host
-        if isFake {
-            model.use(FakeSource(scenario: .few))
-            return
+    /// The real data folder, the shared login vault and the real gateway. Only this mode reads
+    /// `~/Library/Application Support/Argo/`, the login or Claude Code's config.
+    private func liveManager() -> ConnectionManager {
+        let paths = ArgoPaths.live()
+        let vault = LoginStorage.vault(paths: paths)
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return ConnectionManager(
+            connections: ConnectionFile(url: paths.connection), vault: vault,
+            makeBackend: {
+                LiveSetupBackend(vault: vault, home: home, transport: URLSessionTransport(), openURL: Gateway.openInBrowser)
+            },
+            makeSession: { endpoint, candidate in
+                // Polls with the stored login; signed out it opens the sign-in once by itself.
+                ConnectionSession(gateway: candidate ?? Gateway(endpoint: endpoint, vault: vault), paths: paths, home: home)
+            })
+    }
+
+    /// `--fake [scenario]` and `--fake setup [none]`: fake lists and scripted setup over a
+    /// connection file in the temp folder and a login vault in memory. Never touches the real
+    /// login, state.json or connection.json.
+    private func fakeManager(_ args: [String]) -> ConnectionManager {
+        let connections = FakeSetup.connections
+        var found = FakeSetup.found
+        var scenario = FakeSource.Scenario.few
+        if let i = args.firstIndex(of: "--fake"), args.indices.contains(i + 1), args[i + 1] == "setup" {
+            if args.indices.contains(i + 2), args[i + 2] == "none" { found = [] }
+            try? FileManager.default.removeItem(at: connections.url)
+        } else {
+            scenario = FakeSource.scenario(fromArguments: args) ?? .busy
+            try? connections.save(.companyGateway(FakeSetup.listEndpoint))
         }
-        let previous = listStart, old = live
-        previous?.cancel()
-        live = nil
-        let vault = self.vault, paths = self.paths
-        listStart = Task { [weak self] in
-            // The replaced session is closed before the new one reads the state file, so its
-            // last save never lands over the new list.
-            await previous?.value
-            await old?.close()
-            guard let self, !Task.isCancelled else { return }
-            let session = ConnectionSession(gateway: Gateway(endpoint: connection.endpoint, vault: vault),
-                                            paths: paths, home: FileManager.default.homeDirectoryForCurrentUser)
-            self.live = session
-            self.model.use(session)
-            session.start()  // polls with the stored login; signed out it opens the sign-in once by itself
-        }
+        var first = true
+        return ConnectionManager(
+            connections: connections, vault: LoginVault(backend: MemoryBackend()),
+            makeBackend: { [found] in FakeSetup(found: found) },
+            makeSession: { [scenario] endpoint, _ in
+                // The launch list shows the chosen scenario; a list after setup shows a few rows.
+                defer { first = false }
+                return FakeSource(scenario: first ? scenario : .few, endpoint: endpoint)
+            })
+    }
+
+    private func sessionChanged() {
+        model.use(manager.session)
+        model.connectionHost = manager.session.map { $0.owner.endpoint.host ?? $0.owner.endpoint.absoluteString }
     }
 
     /// The setup card: at first open, or from Change Connection… (filled in with the address).
-    private func beginSetup(isChange: Bool, problem: SetupFlow.Problem? = nil) {
-        var address = ""
-        if isChange {
-            address = (try? connections.load())?.endpoint.absoluteString ?? ""
-        }
-        let flow = SetupFlow(backend: isFake ? FakeSetup.backend(found: fakeFound) : .live(vault: vault),
-                             connections: connections, address: address, isChange: isChange, problem: problem)
-        flow.onConnected = { [weak self] connection in self?.startList(connection) }
-        if !isChange, !isFake {
-            // A setup that signed in but did not finish left a login and no connection: its
-            // address fills the empty field.
-            let vault = self.vault
-            Task { [weak flow] in
-                guard let endpoint = try? await vault.endpoints().first, let flow,
-                      flow.snapshot.stage == .connect, flow.snapshot.address.isEmpty, flow.snapshot.problem == nil
-                else { return }
-                flow.setAddress(endpoint.absoluteString)
-            }
-        }
-        // The list pauses while setup runs; Cancel starts it again.
-        if isChange { live?.stop() }
-        model.beginSetup(flow)
+    private func setupChanged() {
+        guard let flow = manager.setup else { return model.endSetup() }
+        // First setup ticks Launch at Login; Change connection starts from the login item's state.
+        model.beginSetup(flow, launchAtLogin: flow.snapshot.isChange ? launchesAtLogin : true)
         if panel != nil, !panel.isVisible { panel.orderFrontRegardless() }
     }
 
@@ -454,8 +426,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
+    /// The current list keeps running until the new connection is found.
     @objc private func changeConnection() {
-        beginSetup(isChange: true)
+        manager.changeConnection()
     }
 
     /// Removes the login; the banner keeps Sign in, and no browser page opens by itself.

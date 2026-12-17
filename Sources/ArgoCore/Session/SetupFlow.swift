@@ -1,78 +1,29 @@
 import Foundation
 
-/// What setup needs from the outside world: the real gateway in the app, scripted answers for
-/// `--fake setup` and tests.
-public struct SetupBackend: Sendable {
-    public var check: @Sendable (URL) async -> AddressCheckResult
+/// What setup needs from the outside world: the real gateway in the app (`LiveSetupBackend`),
+/// scripted answers for `--fake setup` and tests.
+public protocol SetupBackend: Sendable {
+    func check(_ url: URL) async -> AddressCheckResult
     /// The browser sign-in for an endpoint; calls `beforeSave` right before the login is written.
-    public var signIn: @Sendable (_ endpoint: URL, _ beforeSave: @escaping @Sendable () async -> Void) async throws -> Void
-    public var confirmSlack: @Sendable (URL) async throws -> SlackAccessResult
-    /// While Slack's approval page is open: whether Slack answers yet.
-    public var slackAnswers: @Sendable (URL) async -> Bool
-    /// The signed-in person's display name.
-    public var whoami: @Sendable (URL) async throws -> String
-    public var openURL: @Sendable (URL) -> Void
+    func signIn(_ endpoint: URL, beforeSave: @escaping @Sendable () async -> Void) async throws
+    /// After sign-in: the gateway's portal tools and its Slack server (one toggle at most).
+    func slackAccess(_ endpoint: URL) async throws -> SlackAccessResult
+    /// While Slack's approval page is open: whether Slack answers yet. Never toggles.
+    func slackAnswers(_ endpoint: URL) async -> Bool
+    /// The signed-in Slack user.
+    func whoami(_ endpoint: URL) async throws -> (id: String, name: String)
+    func open(_ url: URL)
     /// Gateway addresses found on this Mac (Claude Code's config), offered on the address step.
-    public var suggestions: @Sendable () async -> [URL]
-
-    public init(check: @escaping @Sendable (URL) async -> AddressCheckResult,
-                signIn: @escaping @Sendable (URL, @escaping @Sendable () async -> Void) async throws -> Void,
-                confirmSlack: @escaping @Sendable (URL) async throws -> SlackAccessResult,
-                slackAnswers: @escaping @Sendable (URL) async -> Bool,
-                whoami: @escaping @Sendable (URL) async throws -> String,
-                openURL: @escaping @Sendable (URL) -> Void,
-                suggestions: @escaping @Sendable () async -> [URL] = { [] }) {
-        self.check = check
-        self.signIn = signIn
-        self.confirmSlack = confirmSlack
-        self.slackAnswers = slackAnswers
-        self.whoami = whoami
-        self.openURL = openURL
-        self.suggestions = suggestions
-    }
-
-    /// The real gateway, one `Gateway` per endpoint so the MCP session carries across steps.
-    /// Each endpoint's login goes to its own entry in `vault`.
-    public static func live(vault: LoginVault) -> SetupBackend {
-        let gateways = GatewayCache(vault: vault)
-        return SetupBackend(
-            check: { await AddressCheck.check($0) },
-            signIn: { endpoint, beforeSave in
-                try await gateways[endpoint].auth.login(openBrowser: Gateway.openInBrowser, beforeSave: beforeSave)
-            },
-            confirmSlack: { try await SlackAccess.confirm(gateways[$0].mcp) },
-            slackAnswers: { await SlackAccess.answers(gateways.reader($0)) },
-            whoami: { try await gateways.reader($0).whoami().name },
-            openURL: Gateway.openInBrowser,
-            suggestions: {
-                await Task.detached(priority: .utility) {
-                    ClaudeCodeConfig.suggestions(home: FileManager.default.homeDirectoryForCurrentUser)
-                }.value
-            })
-    }
+    func suggestions() async -> [URL]
+    /// The gateway setup signed in with, so the new list goes on in the same MCP session.
+    /// Nil when there is none (scripted answers).
+    func gateway(_ endpoint: URL) async -> Gateway?
 }
 
-private final class GatewayCache: @unchecked Sendable {
-    private let lock = NSLock()
-    private let vault: LoginVault
-    private var gateways: [URL: (gateway: Gateway, reader: SlackReader)] = [:]
-    init(vault: LoginVault) { self.vault = vault }
-    subscript(endpoint: URL) -> Gateway { entry(endpoint).gateway }
-    /// One Slack reader per endpoint, so its Slack server check runs once.
-    func reader(_ endpoint: URL) -> SlackReader { entry(endpoint).reader }
-    private func entry(_ endpoint: URL) -> (gateway: Gateway, reader: SlackReader) {
-        lock.withLock {
-            if let e = gateways[endpoint] { return e }
-            let g = Gateway(endpoint: endpoint, vault: vault)
-            let e = (gateway: g, reader: SlackReader(tools: g.mcp))
-            gateways[endpoint] = e
-            return e
-        }
-    }
-}
-
-/// The guided first open: address, check, browser sign-in, keychain line,
-/// Slack check, then the result. The window draws `snapshot`; nothing here touches AppKit.
+/// The guided setup: address, check, browser sign-in, keychain line, Slack check, then the
+/// result. It saves nothing: once Slack answers it asks `connect` (the `ConnectionManager`),
+/// which may ask for a confirmation first. The window draws `snapshot`; nothing here touches
+/// AppKit.
 @MainActor public final class SetupFlow {
     public enum Stage: Equatable, Sendable {
         /// The address field (with `problem` when the last try failed).
@@ -82,25 +33,40 @@ private final class GatewayCache: @unchecked Sendable {
         case browser
         /// Signed in; the keychain line shows before the first write.
         case saving
-        /// Reading the gateway's tools, switching Slack on.
+        /// Reading the gateway's tools, switching Slack on, saving the connection.
         case slack
         /// Slack's own approval page is open.
         case approval
-        /// No answer from the browser in time.
+        /// No answer from the browser sign-in in time.
         case timedOut
+        /// Slack's approval did not come in time; the login stays, Check again looks once more.
+        case approvalTimedOut
         case noSlack
+        /// The current list still has rows waiting and the new connection starts a new one.
+        case confirmNewList(openCount: Int, oldHost: String)
         /// Signed in and Slack answers: the result step.
         case found
     }
 
     public enum Problem: Equatable, Sendable {
+        /// The field holds no web address.
         case invalid
-        case unreachable(host: String)
-        case notMCP
-        case failed(String)
+        case message(UserMessage)
     }
 
     public enum Mark: Equatable, Sendable { case done, now, todo }
+
+    /// What the manager did with a found connection.
+    public enum ConnectOutcome: Equatable, Sendable {
+        case connected
+        /// Ask before the current list is replaced.
+        case confirmFirst(openCount: Int, oldHost: String)
+        case failed(UserMessage)
+    }
+
+    /// Saves the connection and switches the list to it; `confirmed` once the person agreed to
+    /// a new list.
+    public typealias Connect = @MainActor (_ endpoint: URL, _ userId: String?, _ confirmed: Bool) async -> ConnectOutcome
 
     public struct Snapshot: Equatable, Sendable {
         public var stage: Stage = .connect
@@ -150,7 +116,10 @@ private final class GatewayCache: @unchecked Sendable {
             case .timedOut:
                 return [(.done, "Address checked"), (.todo, "Sign in in your browser"),
                         (.todo, "Connect to Slack"), (.todo, "Look back 24 hours")]
-            case .connect, .noSlack, .found:
+            case .approvalTimedOut:
+                return [(.done, "Address checked"), (.done, "Signed in"),
+                        (.todo, "Let the gateway read Slack for you"), (.todo, "Look back 24 hours")]
+            case .connect, .noSlack, .confirmNewList, .found:
                 return []
             }
         }
@@ -159,7 +128,8 @@ private final class GatewayCache: @unchecked Sendable {
         public var step: Int {
             switch stage {
             case .connect, .checking: 0
-            case .browser, .saving, .slack, .approval, .timedOut, .noSlack: 1
+            case .browser, .saving, .slack, .approval, .timedOut, .approvalTimedOut, .noSlack: 1
+            case .confirmNewList: 2
             case .found: 3
             }
         }
@@ -167,8 +137,9 @@ private final class GatewayCache: @unchecked Sendable {
 
     public private(set) var snapshot: Snapshot { didSet { if snapshot != oldValue { onChange?() } } }
     public var onChange: (() -> Void)?
-    /// Setup worked: the connection is saved; the app starts the list on it.
-    public var onConnected: ((Connection) -> Void)?
+    /// Endpoints whose login this flow saved (or was about to save when it was cancelled), so the
+    /// manager can delete the ones no list uses.
+    public private(set) var signedIn: Set<URL> = []
 
     /// How long the keychain line stays up before the write, so it is read before macOS asks.
     public var keychainPause: Duration = LoginStorage.kind == .file ? .zero : .milliseconds(1200)
@@ -177,20 +148,22 @@ private final class GatewayCache: @unchecked Sendable {
     public var approvalInterval: Duration = .seconds(4)
 
     private let backend: SetupBackend
-    private let connections: ConnectionFile
+    private let connect: Connect
     private var endpoint: URL?
     private var approvalURL: URL?
+    private var user: (id: String, name: String)?
     private var task: Task<Void, Never>?
+    private var suggestionsTask: Task<Void, Never>?
 
     /// `problem` opens the card with a failure already shown (a saved connection Argo can't read).
-    public init(backend: SetupBackend, connections: ConnectionFile,
+    public init(backend: SetupBackend, connect: @escaping Connect,
                 address: String = "", isChange: Bool = false, problem: Problem? = nil) {
         self.backend = backend
-        self.connections = connections
+        self.connect = connect
         self.snapshot = Snapshot(address: address, problem: problem, isChange: isChange)
-        Task { [weak self] in
+        suggestionsTask = Task { [weak self] in
             let found = await backend.suggestions()
-            guard let self, !found.isEmpty else { return }
+            guard let self, !Task.isCancelled, !found.isEmpty else { return }
             self.snapshot.found = Array(found.prefix(3))
         }
     }
@@ -201,6 +174,13 @@ private final class GatewayCache: @unchecked Sendable {
         guard text != snapshot.address else { return }
         snapshot.address = text
         snapshot.problem = nil
+    }
+
+    /// Fills an empty address field with a gateway signed in to before (a setup that did not
+    /// finish); a typed address or a shown problem wins.
+    public func prefill(_ endpoint: URL) {
+        guard snapshot.stage == .connect, snapshot.address.isEmpty, snapshot.problem == nil else { return }
+        snapshot.address = endpoint.absoluteString
     }
 
     /// "Sign in to Slack": check the address, then sign in.
@@ -224,10 +204,10 @@ private final class GatewayCache: @unchecked Sendable {
                 flow.startSignIn()
             case .unreachable:
                 flow.snapshot.stage = .connect
-                flow.snapshot.problem = .unreachable(host: url.host ?? flow.snapshot.address)
+                flow.snapshot.problem = .message(.unreachable(host: url.host ?? flow.snapshot.address))
             case .notMCP:
                 flow.snapshot.stage = .connect
-                flow.snapshot.problem = .notMCP
+                flow.snapshot.problem = .message(.notMCP)
             }
         }
     }
@@ -239,7 +219,7 @@ private final class GatewayCache: @unchecked Sendable {
         submit()
     }
 
-    /// Cancel: back to the address, which stays as typed.
+    /// Back to the address, which stays as typed.
     public func cancel() {
         task?.cancel()
         task = nil
@@ -251,19 +231,43 @@ private final class GatewayCache: @unchecked Sendable {
     public func openAgain() {
         switch snapshot.stage {
         case .browser, .saving, .timedOut: startSignIn()
-        case .approval: if let approvalURL { backend.openURL(approvalURL) }
+        case .approval, .approvalTimedOut: if let approvalURL { backend.open(approvalURL) }
         default: break
         }
     }
 
-    /// "Check again" on the no-Slack state.
+    /// "Check again": on no Slack, the Slack check once more; after the approval wait, Slack's
+    /// answer once more with the login setup already has (no new sign-in).
     public func checkAgain() {
-        guard snapshot.stage == .noSlack, let endpoint else { return }
-        confirmSlack(endpoint)
+        guard let endpoint else { return }
+        switch snapshot.stage {
+        case .noSlack: confirmSlack(endpoint)
+        case .approvalTimedOut:
+            snapshot.stage = .approval
+            run { flow in await flow.waitForApproval(endpoint, lookFirst: true) }
+        default: break
+        }
+    }
+
+    /// "Start a new list" on the confirm step.
+    public func confirmNewList() {
+        guard case .confirmNewList = snapshot.stage, let endpoint else { return }
+        snapshot.stage = .slack
+        run { flow in await flow.requestConnect(endpoint, confirmed: true) }
     }
 
     /// "Change connection" from a failure state: back to the address field.
     public func changeConnection() { cancel() }
+
+    /// For good: cancels and awaits the running step, so nothing changes after it returns.
+    public func close() async {
+        suggestionsTask?.cancel()
+        let running = task
+        running?.cancel()
+        task = nil
+        await running?.value
+        await suggestionsTask?.value
+    }
 
     // MARK: Steps
 
@@ -274,7 +278,10 @@ private final class GatewayCache: @unchecked Sendable {
         run { flow in
             do {
                 try await flow.backend.signIn(endpoint) { @Sendable in
-                    await MainActor.run { flow.snapshot.stage = .saving }
+                    await MainActor.run {
+                        flow.signedIn.insert(endpoint)
+                        flow.snapshot.stage = .saving
+                    }
                     try? await Task.sleep(for: pause)
                 }
             } catch {
@@ -283,7 +290,7 @@ private final class GatewayCache: @unchecked Sendable {
                     flow.snapshot.stage = .timedOut
                 } else {
                     flow.snapshot.stage = .connect
-                    flow.snapshot.problem = .failed("Sign-in didn't finish: \(error)")
+                    flow.snapshot.problem = .message(UserMessage(signInError: error, host: flow.snapshot.host))
                 }
                 return
             }
@@ -296,47 +303,70 @@ private final class GatewayCache: @unchecked Sendable {
         snapshot.stage = .slack
         run { flow in
             do {
-                switch try await flow.backend.confirmSlack(endpoint) {
+                switch try await flow.backend.slackAccess(endpoint) {
                 case .ready:
+                    guard !Task.isCancelled else { return }
                     await flow.finish(endpoint)
                 case .noSlack:
+                    guard !Task.isCancelled else { return }
                     flow.snapshot.stage = .noSlack
                 case .needsApproval(let url):
+                    guard !Task.isCancelled else { return }
                     flow.approvalURL = url
-                    flow.backend.openURL(url)
+                    flow.backend.open(url)
                     flow.snapshot.stage = .approval
-                    await flow.waitForApproval(endpoint)
+                    await flow.waitForApproval(endpoint, lookFirst: false)
                 }
             } catch {
                 guard !Task.isCancelled else { return }
                 flow.snapshot.stage = .connect
-                flow.snapshot.problem = .failed("Can't read Slack through this gateway: \(error)")
+                flow.snapshot.problem = .message(UserMessage(pollError: error, host: flow.snapshot.host))
             }
         }
     }
 
-    private func waitForApproval(_ endpoint: URL) async {
+    /// Looks every `approvalInterval` until Slack answers or `approvalTimeout` passes.
+    private func waitForApproval(_ endpoint: URL, lookFirst: Bool) async {
         let deadline = ContinuousClock.now + approvalTimeout
-        while !Task.isCancelled, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: approvalInterval)
-            guard !Task.isCancelled else { return }
+        var look = lookFirst
+        while !Task.isCancelled {
+            if !look {
+                guard ContinuousClock.now < deadline else { break }
+                try? await Task.sleep(for: approvalInterval)
+                guard !Task.isCancelled else { return }
+            }
+            look = false
             if await backend.slackAnswers(endpoint) {
                 guard !Task.isCancelled else { return }
                 return await finish(endpoint)
             }
         }
-        if !Task.isCancelled { snapshot.stage = .timedOut }
+        if !Task.isCancelled { snapshot.stage = .approvalTimedOut }
     }
 
+    /// Slack answers: who is signed in, then the manager saves the connection.
     private func finish(_ endpoint: URL) async {
-        let name = try? await backend.whoami(endpoint)
+        // The name is for the result step; the list asks Slack again on its first poll.
+        user = try? await backend.whoami(endpoint)
         guard !Task.isCancelled else { return }
-        let connection = Connection.companyGateway(endpoint)
-        try? connections.save(connection)
-        snapshot.signedInAs = name
-        snapshot.host = connection.host
-        snapshot.stage = .found
-        onConnected?(connection)
+        await requestConnect(endpoint, confirmed: false)
+    }
+
+    private func requestConnect(_ endpoint: URL, confirmed: Bool) async {
+        let outcome = await connect(endpoint, user?.id, confirmed)
+        switch outcome {
+        case .connected:
+            snapshot.signedInAs = user?.name
+            snapshot.host = endpoint.host ?? endpoint.absoluteString
+            snapshot.stage = .found
+        case .confirmFirst(let count, let oldHost):
+            guard !Task.isCancelled else { return }
+            snapshot.stage = .confirmNewList(openCount: count, oldHost: oldHost)
+        case .failed(let message):
+            guard !Task.isCancelled else { return }
+            snapshot.stage = .connect
+            snapshot.problem = .message(message)
+        }
     }
 
     private func run(_ body: @escaping @MainActor (SetupFlow) async -> Void) {
@@ -346,8 +376,4 @@ private final class GatewayCache: @unchecked Sendable {
             await body(self)
         }
     }
-
-    // MARK: Offscreen rendering
-
-    public func debugSet(_ snapshot: Snapshot) { self.snapshot = snapshot }
 }

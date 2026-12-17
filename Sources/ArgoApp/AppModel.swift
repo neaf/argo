@@ -32,16 +32,18 @@ final class AppModel {
 
     /// The setup card's state while setup runs (first open, or Change connection…).
     private(set) var setup: SetupFlow.Snapshot?
+    /// The running setup's actions; nil in offscreen renders, which pass only a snapshot.
     @ObservationIgnored private(set) var setupFlow: SetupFlow?
+    /// Ends or cancels setup (set by AppDelegate; nil offscreen).
+    @ObservationIgnored var manager: ConnectionManager?
     private(set) var tips: Tips?
-    /// The result step's Launch at Login box, ticked by default.
+    /// The result step's Launch at Login box: ticked at first setup, the login item's state
+    /// during Change connection.
     var launchAtLoginChoice = true
     /// The connection's host, for the menu.
     var connectionHost: String?
     /// Applies the result step's Launch at Login choice (set by AppDelegate; nil in fake runs).
     @ObservationIgnored var applyLaunchAtLogin: ((Bool) -> Void)?
-    /// Setup opened from the menu was cancelled: the list goes on as it was.
-    @ObservationIgnored var onSetupCancelled: (() -> Void)?
 
     private(set) var rows: [DisplayRow] = []
     private(set) var status: SourceStatus = .signedOut
@@ -80,8 +82,10 @@ final class AppModel {
     @ObservationIgnored private var loaded = false
     @ObservationIgnored private var clockTask: Task<Void, Never>?
 
-    init(source: ListSource?) {
+    /// `setup` draws the setup card with no flow behind it (offscreen renders).
+    init(source: ListSource?, setup: SetupFlow.Snapshot? = nil) {
         self.source = source
+        self.setup = setup
         source?.onChange = { [weak self] in self?.sourceChanged() }
         sourceChanged()
         clockTask = Task { [weak self] in
@@ -215,9 +219,11 @@ final class AppModel {
         sourceChanged()
     }
 
-    func beginSetup(_ flow: SetupFlow) {
+    /// `launchAtLogin` starts the result step's box.
+    func beginSetup(_ flow: SetupFlow, launchAtLogin: Bool) {
         setupFlow = flow
         setup = flow.snapshot
+        launchAtLoginChoice = launchAtLogin
         flow.onChange = { [weak self, weak flow] in
             guard let self, let flow, self.setupFlow === flow else { return }
             self.setup = flow.snapshot
@@ -226,27 +232,21 @@ final class AppModel {
         collapsed = false
     }
 
-    private func endSetup() {
+    /// Setup ended (the manager says so): the card goes.
+    func endSetup() {
         setupFlow?.onChange = nil
         setupFlow = nil
         setup = nil
     }
 
-    /// Cancel on the card: back to the address; on the address of Change connection…, back to the list.
-    func setupCancel() {
-        guard let flow = setupFlow else { return }
-        if flow.snapshot.stage == .connect, flow.snapshot.isChange {
-            endSetup()
-            onSetupCancelled?()
-        } else {
-            flow.cancel()
-        }
-    }
+    /// Cancel on the card: during Change connection back to the list as it was; at first setup
+    /// back to the address.
+    func setupCancel() { manager?.cancelSetup() }
 
     /// Next on the result step: Launch at Login as ticked, then the tips card.
     func setupNext() {
         applyLaunchAtLogin?(launchAtLoginChoice)
-        endSetup()
+        manager?.finishSetup()
         tips = .afterSetup
     }
 

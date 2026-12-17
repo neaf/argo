@@ -9,7 +9,7 @@ Argo's window content is SwiftUI inside an `NSHostingView`. The same views also 
 - Symptom: an offscreen PNG shows an empty area where the window shows the list or the setup address field.
 - Cause: `ImageRenderer` cannot draw views that SwiftUI backs with AppKit views: `ScrollView` (an `NSScrollView`) and `TextField` (an `NSTextField`).
 - Workaround: an `offscreen` environment value. When set, the list renders the first screenful as a plain clipped `VStack`, and the address field renders as a `Text` with the same content and placeholder.
-- Code: `Sources/ArgoApp/ItemList.swift` `ItemList.scroller`; `Sources/ArgoApp/SetupView.swift` (the address field's `offscreen` branch); `Sources/ArgoApp/RenderCommand.swift`. That the scroll view draws empty is `unverified` (check: remove the `offscreen` branch and render).
+- Code: `Sources/ArgoApp/ItemList.swift` `ItemList.scroller`; `Sources/ArgoApp/Views/SetupCard.swift` `AddressField` (its `offscreen` branch); `Sources/ArgoApp/RenderCommand.swift`. That the scroll view draws empty is `unverified` (check: remove the `offscreen` branch and render).
 
 ## Panel height glide
 

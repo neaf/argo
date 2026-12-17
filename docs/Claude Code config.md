@@ -2,7 +2,7 @@
 
 Setup offers up to three gateway addresses the person already uses in Claude Code. Argo reads Claude Code's config files for that and nothing else. It never runs `claude`, which would start MCP servers.
 
-Code: `Sources/ArgoCore/ClaudeCode/ClaudeCodeConfig.swift` `ClaudeCodeConfig.suggestions`; tests with a fictional config in a temporary home folder in `Tests/ArgoCoreTests/ClaudeCodeConfigTests.swift`. The home folder is passed in by setup's live backend; tests never read the real one (`scripts/check.sh` refuses tests that name it).
+Code: `Sources/ArgoCore/ClaudeCode/ClaudeCodeConfig.swift` `ClaudeCodeConfig.suggestions`; tests with a fictional config in a temporary home folder in `Tests/ArgoCoreTests/ClaudeCodeConfigTests.swift`. The home folder is passed in by setup's live backend (`Sources/ArgoCore/Session/LiveSetupBackend.swift` `LiveSetupBackend`), which reads the files off the main thread; tests never read the real one (`scripts/check.sh` refuses tests that name it).
 
 ## Files read
 
