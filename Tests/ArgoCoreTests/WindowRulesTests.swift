@@ -59,6 +59,15 @@ import Testing
         #expect(WindowRules.maxListHeight(anchor: CGPoint(x: 900, y: 500), visible: raised) == 290)
     }
 
+    @Test func maxCardHeightFormula() {
+        // max(160, anchor.y - minY - 80): the whole space below the anchor, no screen share.
+        #expect(WindowRules.maxCardHeight(anchor: CGPoint(x: 1426, y: 863), visible: main) == 783)
+        #expect(WindowRules.maxCardHeight(anchor: CGPoint(x: 900, y: 400), visible: main) == 320)
+        #expect(WindowRules.maxCardHeight(anchor: CGPoint(x: 900, y: 200), visible: main) == 160)
+        let raised = CGRect(origin: CGPoint(x: 0, y: 100), size: CGSize(width: 1440, height: 800))
+        #expect(WindowRules.maxCardHeight(anchor: CGPoint(x: 900, y: 500), visible: raised) == 320)
+    }
+
     @Test func theFrameKeepsItsTopRightCornerOnTheAnchor() {
         let anchor = CGPoint(x: 1426, y: 863)
         for size in [CGSize(width: 452, height: 600), CGSize(width: 120, height: 42), CGSize(width: 452, height: 42)] {

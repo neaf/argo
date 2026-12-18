@@ -3,13 +3,6 @@ import ArgoCore
 import Observation
 import SwiftUI
 
-/// Header drag, in screen points from where the drag started (y up).
-@MainActor struct PanelDrag {
-    let begin: () -> Void
-    let move: (CGSize) -> Void
-    let end: () -> Void
-}
-
 /// Glue between the current `ListSource`, the setup flow and the views. Window behaviour lives in
 /// the `ListPresenter` value; previews are parsed once per message (`PreviewCache`); one
 /// scheduler task wakes the presenter at its next deadline and ages the rows every 30 s. No
@@ -40,8 +33,8 @@ final class AppModel {
     var launchAtLoginChoice = true
     /// The connection's host, for the menu.
     var connectionHost: String?
-    /// Takes the result step's Launch at Login choice (set by AppDelegate in the live app; nil
-    /// in fake runs and renders, which never register the app).
+    /// Takes the result step's Launch at Login choice (set by AppDelegate; a fake run's item
+    /// never registers the app; nil in renders).
     @ObservationIgnored var loginItem: LoginItem?
 
     /// Bumped when the source changes, so photos that arrived on disk are picked up.
@@ -49,6 +42,8 @@ final class AppModel {
     /// The time the ages are drawn for; moves every 30 s and on every source change.
     private(set) var now = Date()
     var maxListHeight: CGFloat = 540
+    /// The setup and tips cards scroll past this height, so they stay on screen.
+    var maxCardHeight: CGFloat = .infinity
     /// The list's last measured content height, kept while the window is folded (not observed).
     @ObservationIgnored var listContentHeight: CGFloat = 0
     /// Moves the panel when the header is dragged (set by AppDelegate; nil offscreen).
@@ -87,7 +82,6 @@ final class AppModel {
     /// The last successful check, kept for the status strip while signed out.
     var lastCheck: Date? { presenter.lastCheck }
     var hint: ListPresenter.Hint? { presenter.hint }
-    var collapsed: Bool { presenter.collapsed }
 
     var isSignedOut: Bool { status == .signedOut }
     /// The banner's sentence: what is wrong with Slack, else with the saved list.
@@ -108,9 +102,7 @@ final class AppModel {
         case .ok(let date): return "Last checked Slack at \(date.formatted(date: .omitted, time: .shortened))"
         }
     }
-    var undoPending: Bool { presenter.undoPending }
     private var card: Bool { setup != nil || tips != nil }
-    var quiet: Bool { presenter.quiet(card: card) }
     var showsPill: Bool { presenter.showsFoldedBar(card: card) }
     var showsEmptyBar: Bool { presenter.showsEmptyBar(card: card) }
     /// The banner shows: Slack can't be seen, or the saved list has a problem.

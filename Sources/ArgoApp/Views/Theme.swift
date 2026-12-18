@@ -9,8 +9,8 @@ enum Theme {
     static let panel2 = Color(hex: 0x285A46)
     static let rule = Color(hex: 0x3E735E)
     static let ruleStrong = Color(hex: 0x568B78)
-    /// A lit button's fill (the same value as `ruleStrong`).
-    static let tile = Color(hex: 0x568B78)
+    /// A lit button's fill: the strong rule's colour.
+    static let tile = ruleStrong
     static let ink = Color.white
     static let ink2 = Color(hex: 0xE1EDE7)
     static let ink3 = Color(hex: 0xCFE1D8)
@@ -67,7 +67,6 @@ enum Theme {
     }
 }
 
-
 /// The Command Line Tools ship no SwiftUI macro plugin, so the `@State` macro of the
 /// newer SDKs cannot expand here. A typealias reaches the underlying property wrapper
 /// (docs/Command Line Tools toolchain.md "No `@State`").
@@ -117,7 +116,6 @@ struct OutlineButtonStyle: ButtonStyle {
         }
     }
 }
-
 
 /// A row's outlined action buttons. `done` inverts to white on hover.
 struct RowActionStyle: ButtonStyle {

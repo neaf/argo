@@ -49,13 +49,23 @@ struct FakeSetup: SetupBackend {
 
     func gateway(_ endpoint: URL) async -> Gateway? { nil }
 
-    /// A connection file that lives only for this run.
-    static var connections: ConnectionFile {
-        ConnectionFile(url: FileManager.default.temporaryDirectory
-            .appendingPathComponent("argo-fake-\(ProcessInfo.processInfo.processIdentifier)/connection.json"))
+    /// This run's own temp folder; the app removes it at quit.
+    static var runFolder: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("argo-fake-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
     }
 
-    /// The connection manager of a `--fake` or `--fake setup` run: a connection file in the temp
+    /// A connection file that lives only for this run.
+    static var connections: ConnectionFile {
+        ConnectionFile(url: runFolder.appendingPathComponent("connection.json"))
+    }
+
+    /// Called at quit, after the manager shut down.
+    static func removeRunFolder() {
+        try? FileManager.default.removeItem(at: runFolder)
+    }
+
+    /// The connection manager of a `--fake` or `--fake setup` run: a connection file in the run
     /// folder, a login vault in memory, scripted setup. Never touches the real login,
     /// state.json or connection.json. `scenario` nil starts at setup.
     @MainActor

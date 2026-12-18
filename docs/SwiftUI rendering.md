@@ -4,12 +4,14 @@ Argo's window content is SwiftUI inside an `NSHostingView`. The same views also 
 
 ## Offscreen rendering
 
+`Argo --render-png <dir>` writes one PNG per window state into `<dir>` and exits; without a folder it prints `usage: Argo --render-png <folder>` and exits with status 2, so it never starts the live app. Code: `Sources/ArgoCore/Session/LaunchMode.swift` `LaunchMode.parse`, `Sources/ArgoApp/Dev/RenderCommand.swift`; tests `LaunchModeTests`.
+
 ### `ImageRenderer` skips AppKit-backed views
 
 - Symptom: an offscreen PNG shows an empty area where the window shows the list or the setup address field.
 - Cause: `ImageRenderer` cannot draw views that SwiftUI backs with AppKit views: `ScrollView` (an `NSScrollView`) and `TextField` (an `NSTextField`).
-- Workaround: an `offscreen` environment value. When set, the list renders the first screenful as a plain clipped `VStack`, and the address field renders as a `Text` with the same content and placeholder.
-- Code: `Sources/ArgoApp/Views/ItemList.swift` `ItemList.scroller`; `Sources/ArgoApp/Views/SetupCard.swift` `AddressField` (its `offscreen` branch); `Sources/ArgoApp/Dev/RenderCommand.swift`. That the scroll view draws empty is `unverified` (check: remove the `offscreen` branch and render).
+- Workaround: an `offscreen` environment value. When set, the list renders the first screenful as a plain clipped `VStack`, the setup and tips cards render at full height without their scroll view, and the address field renders as a `Text` with the same content and placeholder.
+- Code: `Sources/ArgoApp/Views/ItemList.swift` `ItemList.scroller`; `Sources/ArgoApp/Views/ArgoRoot.swift` `CardScroller`; `Sources/ArgoApp/Views/SetupCard.swift` `AddressField` (its `offscreen` branch); `Sources/ArgoApp/Dev/RenderCommand.swift`. That the scroll view draws empty is `unverified` (check: remove the `offscreen` branch and render).
 
 ## Panel height glide
 
@@ -52,7 +54,7 @@ The panel's height glides when rows come and go. AppKit sets the frame on each d
 
 ## Reduce Motion
 
-Views read SwiftUI's `accessibilityReduceMotion` environment value: the row's arrival marks, the Sightline mark, the status strip's hint fade, the folded bar's hover, the scroll to a new row and the "N new below" line. Code outside a view (the model's row animations, which also decide whether the panel glides) reads `NSWorkspace.accessibilityDisplayShouldReduceMotion` through `Motion.reduced`. Both follow the same system setting ([`accessibilityReduceMotion`](https://developer.apple.com/documentation/swiftui/environmentvalues/accessibilityreducemotion)). Code: `Sources/ArgoApp/Views/` (each view's `reduceMotion`), `Sources/ArgoApp/Model/ReduceMotion.swift`.
+Views read SwiftUI's `accessibilityReduceMotion` environment value: the row's arrival marks, the Sightline mark, the status strip's hint fade, the folded bar's hover, the scroll to a new row and the "N new below" line. Code outside a view (the model's row animations, which also decide whether the panel glides) reads `NSWorkspace.accessibilityDisplayShouldReduceMotion` through `Motion.reduced`. Both follow the same system setting ([`accessibilityReduceMotion`](https://developer.apple.com/documentation/swiftui/environmentvalues/accessibilityreducemotion)). Code: `Sources/ArgoApp/Views/` (each view's `reduceMotion`), `Sources/ArgoApp/Model/Motion.swift` `Motion.reduced`.
 
 ## View state
 

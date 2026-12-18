@@ -1,10 +1,15 @@
+import AppKit
 import SwiftUI
 
 /// A timing curve shared by SwiftUI and the panel's frame, so the window's height moves with
 /// the rows instead of jumping to its new size. Views read Reduce Motion from SwiftUI's
-/// `accessibilityReduceMotion` environment value; code outside a view uses `Motion.reduced`
-/// (`Model/`).
+/// `accessibilityReduceMotion` environment value; code outside a view uses `Motion.reduced`.
 struct Motion {
+    /// The system's Reduce Motion setting, for code outside a view: the model's animations,
+    /// which also decide whether the panel glides. It is the setting SwiftUI's
+    /// `accessibilityReduceMotion` follows.
+    @MainActor static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
     let duration: Double
     /// Cubic Bézier control points (x1, y1, x2, y2), as in CSS and `Animation.timingCurve`.
     let x1: Double, y1: Double, x2: Double, y2: Double

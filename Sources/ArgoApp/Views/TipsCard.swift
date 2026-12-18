@@ -51,7 +51,7 @@ struct TipsCard: View {
             Tip(id: "icon1", title: "Click the Argo icon", text: "In the menu bar. Collapses or expands this window.",
                 lane: Self.iconLane)
             Tip(id: "icon2", title: "Right-click or Option-click it", text: "Opens the Argo menu.", lane: Self.iconLane)
-            let row = model.rows.first ?? Self.sampleRow
+            let row = model.rows.first ?? Self.sampleRow(now: model.now)
             ItemRow(row: row, model: model, preview: model.preview(for: row), arrival: nil, isLast: true,
                     anchorsActions: true, onOpen: {}, onDone: {})
                 .allowsHitTesting(false)  // the row is real, but its buttons do nothing here
@@ -72,14 +72,15 @@ struct TipsCard: View {
         .frame(width: Theme.width, alignment: .leading)
     }
 
-    /// Shown when nothing waits yet, so the row tips still point at real buttons.
-    static let sampleRow: DisplayRow = {
+    /// Shown when nothing waits yet, so the row tips still point at real buttons. Always ten
+    /// minutes older than the time the ages are drawn for, so its age stays put.
+    static func sampleRow(now: Date) -> DisplayRow {
         let item = Item(channelId: "D0SAMPLE", channelName: nil, ts: "0", threadTs: nil, kind: .dm,
                         authorId: "U0SAMPLE", authorName: "A message to you", participants: [],
-                        date: Date().addingTimeInterval(-600),
+                        date: now.addingTimeInterval(-600),
                         text: "Mentions and direct messages to you show up in rows like this one.", permalink: nil)
         return DisplayRow(id: "sample", kind: .dm, messages: [item])
-    }()
+    }
 }
 
 /// A drawn corner of the macOS menu bar, with Argo's icon, for the two menu-bar tips

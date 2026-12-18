@@ -2,9 +2,9 @@ import AppKit
 import ArgoCore
 import SwiftUI
 
-/// Debug: `Argo --render-png <dir>` draws the main states offscreen to PNG files and exits.
-/// Lets an agent check layout without screen capture. Live hover is not rendered (the empty
-/// bar's hover state is drawn on purpose in `empty-bar-hover`).
+/// `Argo --render-png <dir>` draws the main states offscreen to PNG files and exits, so the
+/// layout can be checked without opening a window or capturing the screen. Live hover is not
+/// rendered (the empty bar's hover state is drawn on purpose in `empty-bar-hover`).
 @MainActor
 enum RenderCommand {
     static func run(into dir: String) {

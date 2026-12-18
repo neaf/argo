@@ -2,9 +2,6 @@ import AppKit
 import ArgoCore
 import SwiftUI
 
-// The setup card's parts: text, buttons, the address helpers, the progress list, the confirm
-// and result steps.
-
 /// The card's heading.
 struct Title: View {
     let text: String
@@ -89,18 +86,15 @@ struct FoundInClaude: View {
     }
 }
 
-/// Under the field: where the address lives in Claude Code, with the command to copy.
+/// Under the field: where the address lives in Claude Code, with the command to copy, and in
+/// Claude Desktop's connectors.
 struct WhereToFind: View {
     static let command = "claude mcp list"
     @ViewState private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("Not sure? In Claude Code, run this command and copy your company gateway's https address. It often ends in /mcp.")
-                .font(Theme.ui(11.5))
-                .foregroundStyle(Theme.ink2)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
+            note("Not sure? In Claude Code, run this command and copy your company gateway's https address. It often ends in /mcp.")
             Button(action: copy) {
                 HStack(spacing: 8) {
                     Text(Self.command).font(Theme.mono(11.5, .semibold)).foregroundStyle(Theme.ink)
@@ -115,7 +109,17 @@ struct WhereToFind: View {
             .buttonStyle(.plain)
             .help("Copy the command")
             .accessibilityLabel("Copy the command \(Self.command)")
+            note("In Claude Desktop, the address is in Settings, under Connectors.")
+                .padding(.top, 2)
         }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.ui(11.5))
+            .foregroundStyle(Theme.ink2)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func copy() {

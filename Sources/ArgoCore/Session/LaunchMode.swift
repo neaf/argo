@@ -17,6 +17,9 @@ public enum LaunchMode: Equatable, Sendable {
     /// `--fake setup [none]`: setup with scripted answers; `none` finds no address in Claude
     /// Code's config.
     case fakeSetup(found: Bool)
+    /// A flag without the value it needs (`--render-png` with no folder): the app prints
+    /// `message` and exits with a failure instead of starting the live app.
+    case usage(message: String)
     /// The app over the saved connection, or setup when there is none.
     case live
 
@@ -26,7 +29,12 @@ public enum LaunchMode: Equatable, Sendable {
             return arguments[i + offset]
         }
         if arguments.contains("--login-storage") { return .loginStorage }
-        if let dir = after("--render-png") { return .renderPNG(dir: dir) }
+        if arguments.contains("--render-png") {
+            guard let dir = after("--render-png"), !dir.hasPrefix("--") else {
+                return .usage(message: "usage: Argo --render-png <folder>")
+            }
+            return .renderPNG(dir: dir)
+        }
         if arguments.contains("--fake") {
             if after("--fake") == "setup" { return .fakeSetup(found: after("--fake", 2) != "none") }
             return .fake(after("--fake").flatMap(Scenario.init(rawValue:)) ?? .busy)

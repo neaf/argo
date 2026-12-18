@@ -145,7 +145,9 @@ public protocol SetupBackend: Sendable {
     /// How long the keychain line stays up before the write, so it is read before macOS asks.
     public var keychainPause: Duration = LoginStorage.kind == .file ? .zero : .milliseconds(1200)
     /// How long Argo waits for Slack's approval page, and how often it looks.
-    public var approvalTimeout: Duration = .seconds(300)
+    public var approvalTimeout: Duration = SetupFlow.defaultApprovalTimeout
+    /// The approval wait of the app's setup; the card's text names it.
+    public static let defaultApprovalTimeout: Duration = .seconds(300)
     public var approvalInterval: Duration = .seconds(4)
 
     private let backend: SetupBackend

@@ -53,10 +53,10 @@ struct ArgoWindow: View {
         VStack(spacing: 0) {
             Header(model: model)
             if let setup = model.setup {
-                SetupCard(model: model, setup: setup)
+                CardScroller(limit: model.maxCardHeight) { SetupCard(model: model, setup: setup) }
                 StepStrip(step: setup.step)
             } else if let tips = model.tips {
-                TipsCard(model: model)
+                CardScroller(limit: model.maxCardHeight) { TipsCard(model: model) }
                 if tips == .afterSetup { StepStrip(step: 3) }
             } else {
                 list
@@ -82,7 +82,7 @@ struct ArgoWindow: View {
             Banner(model: model)
         }
         if model.rows.isEmpty {
-            EmptyNote(signedOut: model.canSignIn && !model.statusOK)
+            EmptyNote(signedOut: model.canSignIn && !model.statusOK, lastCheck: model.lastCheck)
         } else {
             ItemList(model: model)
                 .layoutPriority(1)
@@ -93,6 +93,30 @@ struct ArgoWindow: View {
         // The hint after a row action shows inside the strip, so it never changes the list's or
         // the window's height.
         StatusStrip(model: model)
+    }
+}
+
+/// The setup or tips card at its own height, scrolling inside `limit` when the panel sits too
+/// low on the screen for all of it. The scroll view stays in place whatever the height, so the
+/// address field keeps its focus and text when the card grows.
+private struct CardScroller<Content: View>: View {
+    let limit: CGFloat
+    @ViewBuilder var content: Content
+    @Environment(\.offscreen) private var offscreen
+    @ViewState private var height: CGFloat = 0
+
+    var body: some View {
+        if offscreen {
+            // docs/SwiftUI rendering.md "`ImageRenderer` skips AppKit-backed views".
+            content
+        } else {
+            ScrollView(.vertical) {
+                content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            }
+            .scrollIndicators(height > limit + 1 ? .automatic : .never)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: height > 0 ? min(height, limit) : nil)
+        }
     }
 }
 
@@ -137,9 +161,10 @@ private struct Banner: View {
     }
 }
 
-/// The empty list, opened by hand.
+/// The empty list, opened by hand, with the time of the last successful check.
 private struct EmptyNote: View {
     let signedOut: Bool
+    let lastCheck: Date?
 
     var body: some View {
         VStack(spacing: 2) {
@@ -152,6 +177,13 @@ private struct EmptyNote: View {
                 .lineSpacing(3)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            if let lastCheck, lastCheck != .distantPast {
+                Text("Last checked at \(lastCheck.formatted(date: .omitted, time: .shortened))")
+                    .font(Theme.ui(11.5))
+                    .foregroundStyle(Theme.ink3)
+                    .monospacedDigit()
+                    .padding(.top, 4)
+            }
         }
         .padding(EdgeInsets(top: 22, leading: 16, bottom: 24, trailing: 16))
         .frame(maxWidth: .infinity)

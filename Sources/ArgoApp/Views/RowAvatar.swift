@@ -78,7 +78,8 @@ private struct Face: View {
 
 /// Decoded photos, by file path and modification date (a refreshed photo replaces the file).
 /// The file is looked at again only when `token` (the model's avatar token) changes, so drawing
-/// the list, as when the window unfolds, touches no files.
+/// the list, as when the window unfolds, touches no files. Past `limit` entries, a new token
+/// drops the photos no row drew under the token before it.
 @MainActor enum PhotoCache {
     private struct Entry {
         let token: Int
@@ -86,10 +87,17 @@ private struct Face: View {
         let image: NSImage
     }
 
+    /// About one photo per conversation of a full list (about 200), and their group members.
+    static let limit = 400
     private static var images: [String: Entry] = [:]
+    private static var latestToken = Int.min
 
     static func image(_ url: URL?, token: Int) -> NSImage? {
         guard let url else { return nil }
+        if token > latestToken {
+            if images.count > limit { images = images.filter { $0.value.token >= latestToken } }
+            latestToken = token
+        }
         let cached = images[url.path]
         if let cached, cached.token == token { return cached.image }
         let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate

@@ -18,6 +18,19 @@ struct SetupCard: View {
 
     private var flow: SetupFlow? { model.setupFlow }
 
+    /// The running flow's approval wait (the app's default in offscreen renders).
+    private var approvalWait: String {
+        let wait = flow?.approvalTimeout ?? SetupFlow.defaultApprovalTimeout
+        return Self.wait(seconds: Double(wait.components.seconds))
+    }
+
+    /// "5 minutes", "1 minute" or "90 seconds": the timeouts as the card names them.
+    static func wait(seconds: Double) -> String {
+        let s = Int(seconds.rounded())
+        if s >= 60, s % 60 == 0 { return s == 60 ? "1 minute" : "\(s / 60) minutes" }
+        return s == 1 ? "1 second" : "\(s) seconds"
+    }
+
     @ViewBuilder private var content: some View {
         switch setup.stage {
         case .connect: connect
@@ -51,7 +64,7 @@ struct SetupCard: View {
             }
         case .timedOut:
             Title("Sign-in timed out")
-            Para(Text("Argo got no answer from the browser in 5 minutes. If you closed the sign-in page, open it again."))
+            Para(Text("Argo got no answer from the browser in \(Self.wait(seconds: OAuthClient.signInTimeout)). If you closed the sign-in page, open it again."))
             ProgressList(rows: setup.progress)
             Actions {
                 Button("Change connection") { flow?.changeConnection() }.buttonStyle(OutlineButtonStyle())
@@ -60,7 +73,7 @@ struct SetupCard: View {
         case .approvalTimedOut:
             Title("Slack's approval took too long")
             Para(Text("You are still signed in to ") + Text(setup.host).fontWeight(.bold).foregroundColor(Theme.ink)
-                 + Text(". Argo stopped checking after 5 minutes. If you allowed Slack in the browser, check again."))
+                 + Text(". Argo stopped checking after \(approvalWait). If you allowed Slack in the browser, check again."))
             ProgressList(rows: setup.progress)
             Actions {
                 Button("Change connection") { flow?.changeConnection() }.buttonStyle(OutlineButtonStyle())

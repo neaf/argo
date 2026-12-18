@@ -3,7 +3,7 @@ import ArgoCore
 
 /// One live Argo per user: a second launch tells the first one to show its panel and exits, so
 /// two processes never poll and write the same list (docs/AppKit panel and menu bar.md "One
-/// running Argo"). Only the live mode calls it (`LaunchMode.checksSingleInstance`).
+/// running Argo"). AppDelegate calls it only when `LaunchMode.checksSingleInstance` is true.
 @MainActor
 enum SingleInstance {
     /// False when another Argo was launched first: it has been asked to show itself and this

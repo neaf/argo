@@ -8,7 +8,8 @@ import Testing
         func parse(_ args: String...) -> LaunchMode { LaunchMode.parse(["Argo"] + args) }
         #expect(parse() == .live)
         #expect(parse("--render-png", "/tmp/out") == .renderPNG(dir: "/tmp/out"))
-        #expect(parse("--render-png") == .live)
+        #expect(parse("--render-png") == .usage(message: "usage: Argo --render-png <folder>"))
+        #expect(parse("--render-png", "--fake") == .usage(message: "usage: Argo --render-png <folder>"))
         #expect(parse("--login-storage") == .loginStorage)
         #expect(parse("--login-storage", "--fake", "few") == .loginStorage)
         #expect(parse("--fake") == .fake(.busy))
@@ -23,7 +24,7 @@ import Testing
 
     @Test func onlyTheLiveModeChecksForAnotherInstance() {
         let modes: [LaunchMode] = [.renderPNG(dir: "/tmp/out"), .loginStorage, .fake(.few), .fakeSetup(found: false),
-                                   .fakeSetup(found: true), .live]
+                                   .fakeSetup(found: true), .usage(message: "usage"), .live]
         #expect(modes.filter(\.checksSingleInstance) == [.live])
     }
 

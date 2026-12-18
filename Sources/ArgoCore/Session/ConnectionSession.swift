@@ -87,11 +87,13 @@ import Foundation
     private var notice: (message: UserMessage, until: Date)?
 
     /// The app's session for `gateway`: its login in the shared vault, `state.json` and the
-    /// photo folder from `paths`. `home` is where the Slack desktop app keeps its files.
-    public convenience init(gateway: Gateway, paths: ArgoPaths, home: URL) {
+    /// photo folder from `paths`. `home` is where the Slack desktop app keeps its files;
+    /// `openURL` opens the sign-in page (the app's opener reports a browser that fails to open).
+    public convenience init(gateway: Gateway, paths: ArgoPaths, home: URL,
+                            openURL: @escaping @Sendable (URL) -> Void = Gateway.openInBrowser) {
         self.init(gateway: gateway, stateFile: StateFile(url: paths.state), avatarDirectory: paths.avatars,
                   readSlackDesktopState: { SlackDesktop.readRootState(home: home) },
-                  openURL: Gateway.openInBrowser, autoSignIn: true)
+                  openURL: openURL, autoSignIn: true)
     }
 
     /// The app's wiring over any gateway (tests pass one on a memory vault and a stub transport).

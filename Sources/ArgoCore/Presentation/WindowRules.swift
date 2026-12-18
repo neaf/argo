@@ -48,6 +48,12 @@ public enum WindowRules {
         max(160, min(visible.height * 0.6, 540, anchor.y - visible.minY - 110))
     }
 
+    /// The setup and tips cards scroll past this height, so they end above the screen's bottom
+    /// with the header and the step strip: max(160, space below the anchor - 80).
+    public static func maxCardHeight(anchor: CGPoint, visible: CGRect) -> CGFloat {
+        max(160, anchor.y - visible.minY - 80)
+    }
+
     /// The panel's frame for a content size: its top-right corner on the anchor, so it grows
     /// down and to the left in every state.
     public static func frame(size: CGSize, anchor: CGPoint) -> CGRect {
