@@ -16,7 +16,7 @@ public enum UserMessage: Equatable, Sendable {
     case loadFailed
     case newerVersion
     case unreadable
-    case setAside
+    case listReplaced
     /// Setup only: the address answered, but not as a gateway Argo can sign in to.
     case notMCP
     /// `connection.json` exists but cannot be read; setup opens with this line.
@@ -42,7 +42,7 @@ public enum UserMessage: Equatable, Sendable {
         case .loadFailed: "Argo can't read its saved list; changes stay in memory until Argo quits."
         case .newerVersion: "The saved list is from a newer Argo; it is left as it is and changes are not saved."
         case .unreadable: "Argo couldn't read its saved list and started a new one; the old file is kept next to it."
-        case .setAside: "This sign-in is a different Slack account: Argo started a new list and kept the old one in a file."
+        case .listReplaced: "This is a different Slack account or gateway: Argo deleted the old list and started a new one."
         }
     }
 

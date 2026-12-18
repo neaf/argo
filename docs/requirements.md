@@ -32,7 +32,7 @@ Areas: GATE (gateway connection and sign-in), SETUP (guided setup and change of 
   Code: `Sources/ArgoCore/Gateway/MCPClient.swift`
 - FR-GATE-12: After sign-in Argo confirms Slack: the gateway lists `portal_codemode_execute` and `portal_list_servers` and a `slack-mcp` server. A server read as off is toggled once. A toggle reply with an https link means Slack's own consent page is needed. A toggle without a link is followed by a re-read of the server list; a server still off means no Slack (setup shows it; polls back off).
   Code: `Sources/ArgoCore/Gateway/PortalTools.swift`, `Sources/ArgoCore/Slack/SlackAccess.swift`
-- FR-GATE-13: The app opens the gateway sign-in in the browser by itself when there is no usable login, at most once per signed-out episode. Sign in in the banner and the menu stays for retries; a click while Slack's consent page is pending reopens that page. Sign Out deletes this endpoint's login, stops polling, keeps the list, and disables the automatic sign-in until the user clicks Sign in. A session that knows it has no login never polls.
+- FR-GATE-13: The app opens the gateway sign-in in the browser by itself when there is no usable login, at most once per signed-out episode. Sign in in the banner and the menu stays for retries; a click while Slack's consent page is pending reopens that page. Sign Out ends the connection (FR-SETUP-14): it deletes this endpoint's login, the list and its photos, stops polling, and disables the automatic sign-in until the user clicks Sign in. A login that expires or fails to refresh is not Sign Out: the list stays and the next sign-in goes on with it. A session that knows it has no login never polls.
   Code: `Sources/ArgoCore/Session/ConnectionSession.swift`
 - FR-GATE-14: Errors shown to the user are plain sentences per failure kind (unreachable, not an MCP gateway, no Slack, sign-in failed, sign-in closed or timed out, signed out, Slack unreachable, consent needed, file problems). Raw error dumps and server response bodies never reach the UI; `argo-probe -v` prints them.
   Code: `Sources/ArgoCore/Session/UserMessage.swift`, `Sources/ArgoCore/Gateway/HTTP.swift`
@@ -67,8 +67,8 @@ Areas: GATE (gateway connection and sign-in), SETUP (guided setup and change of 
   Code: `Sources/ArgoApp/Shell/ArgoPanel.swift`
 - FR-SETUP-13: Tips card after setup and from "Show Tips" in the menu: five tips on one card with thin lines to the real controls (header fold, menu-bar click to fold or open, Option- or right-click for the menu, drawn on a sketched menu-bar corner, Open in Slack on a row, Mark addressed on a row). It uses the first real row, or a sample row when the list is empty. "Show my list" closes it. After setup it carries the step strip in its done state.
   Code: `Sources/ArgoApp/Views/TipsCard.swift`
-- FR-SETUP-14: Signing in as a different Slack user or to a different gateway starts a fresh list for that connection; the old state file is set aside on disk (`state.set-aside-<unix>.json`), never deleted. In Change connection, when the current list has rows and its owner differs, setup asks first (confirmNewList); an unknown user id compares endpoints only.
-  Code: `Sources/ArgoCore/Session/ConnectionManager.swift`, `Sources/ArgoCore/Session/ConnectionSession.swift`, `Sources/ArgoCore/Storage/StateFile.swift`, `Sources/ArgoCore/Model/SlackQuery.swift`
+- FR-SETUP-14: A connection ends when Change connection switches to another gateway or another Slack user, when setup or the first poll finds a saved list of another owner (endpoint or Slack user), or when the user chooses Sign Out. Then Argo deletes that connection's saved list (`state.json`), its photo cache (photos and `index.json`) and its login (another endpoint's login; on the same endpoint the login is the new user's and stays), and the new connection starts a fresh list. Nothing is set aside: `state.set-aside-*.json` files an older Argo left in the data folder are deleted at launch. `connection.json` stays. When the list that ends has rows, Argo asks first: setup's confirmNewList in Change connection (an unknown user id compares endpoints only), an alert for Sign Out ("Sign out and delete your list?", Sign Out or Cancel). Cancel keeps everything. A login that expires or fails to refresh ends nothing.
+  Code: `Sources/ArgoCore/Session/ConnectionManager.swift`, `Sources/ArgoCore/Session/ConnectionSession.swift`, `Sources/ArgoCore/Storage/StateFile.swift`, `Sources/ArgoCore/Storage/AvatarCache.swift`, `Sources/ArgoCore/Model/SlackQuery.swift`, `Sources/ArgoApp/Shell/StatusItem.swift`, `Sources/ArgoApp/AppDelegate.swift`
 
 ## SLACK: reading Slack through the gateway
 
@@ -110,7 +110,7 @@ Areas: GATE (gateway connection and sign-in), SETUP (guided setup and change of 
   Code: `Sources/ArgoCore/Storage/StateFile.swift`, `Sources/ArgoCore/Session/ConnectionSession.swift`
 - FR-STATE-05: Addressed ids and DM points older than the oldest watermark minus 7 days are pruned on every poll.
   Code: `Sources/ArgoCore/List/ListState.swift`
-- FR-STATE-06: Saved state is bound to its connection: it records the gateway endpoint and the Slack user id (`owner`). Whoami runs on the first poll of each session and after every sign-in. State for another endpoint or user is never merged into, filtered with, or shown for the current one; it is set aside (FR-SETUP-14).
+- FR-STATE-06: Saved state is bound to its connection: it records the gateway endpoint and the Slack user id (`owner`). Whoami runs on the first poll of each session and after every sign-in. State for another endpoint or user is never merged into, filtered with, or shown for the current one; it is deleted (FR-SETUP-14).
   Code: `Sources/ArgoCore/List/ListState.swift`, `Sources/ArgoCore/Storage/StateFile.swift`, `Sources/ArgoCore/Session/ConnectionSession.swift`
 - FR-STATE-07: Messages already in the list keep their captured text when edited or deleted in Slack.
   Code: `Sources/ArgoCore/List/ListState.swift`
@@ -168,7 +168,7 @@ Areas: GATE (gateway connection and sign-in), SETUP (guided setup and change of 
   Code: `Sources/ArgoCore/Presentation/ListPresenter.swift`, `Sources/ArgoApp/Views/HeaderBar.swift`, `Sources/ArgoApp/AppDelegate.swift`
 - FR-WIN-09: Menu-bar item: Sightline template image and the count, tooltip "Argo: N to address" / "Argo: nothing to address". A plain click (acting on mouse-down) toggles: hidden → shown open; folded or quiet → open; open → folded. Right-click, Option-click or Control-click opens the menu.
   Code: `Sources/ArgoApp/Shell/StatusItem.swift`, `Sources/ArgoCore/Presentation/WindowRules.swift`
-- FR-WIN-10: Menu: connection line "host, as name" (hidden in setup); status summary or "Setting up Argo"; Hide/Show Argo; Show Tips, Sign in to Slack… when possible, Change Connection…, Sign Out when signed in (these four not during setup); Launch at Login with a check mark that shows the real state, also right after launch and while the menu is open; Quit Argo (⌘Q).
+- FR-WIN-10: Menu: connection line "host, as name" (hidden in setup); status summary or "Setting up Argo"; Hide/Show Argo; Show Tips, Sign in to Slack… when possible, Change Connection…, Sign Out when signed in (asks first while rows wait, FR-SETUP-14) (these four not during setup); Launch at Login with a check mark that shows the real state, also right after launch and while the menu is open; Quit Argo (⌘Q).
   Code: `Sources/ArgoApp/Shell/StatusItem.swift`
 - FR-WIN-11: Launch at Login uses `SMAppService.mainApp`. Its status is read, and register and unregister run, off the main thread, at launch and when the menu closes; changes run one after another; a failure shows an alert. Fake runs keep the choice in memory.
   Code: `Sources/ArgoApp/Shell/LoginItem.swift`
@@ -245,7 +245,7 @@ Each fact lives in one topic doc, with its source and, where open, the word `unv
 
 ## Not part of Argo
 
-- FR-GATE-16 (migrating a login from before guided setup into `connection.json`) and FR-STATE-08 (migrating the first state file format): not supported. Such files are ignored or set aside as unreadable.
+- FR-GATE-16 (migrating a login from before guided setup into `connection.json`) and FR-STATE-08 (migrating the first state file format): not supported. Such files are ignored or moved aside as unreadable.
 - FR-DEV-05 (window-server benches) and FR-DEV-06 (design prototypes): not in the tree.
 - A "Slack directly" connection; a separate setup window; a setup link or config file for sharing.
 - A separate undo toast over the list; a quiet mark at the screen edge as the empty state.

@@ -8,10 +8,11 @@ import Foundation
 /// - Change connection: the current list keeps running with its own login while setup signs in
 ///   a candidate for the new endpoint (its own vault entry). Cancel at any step ends setup,
 ///   leaves the list as it was and deletes the logins setup made for other endpoints.
-/// - Connect: a new owner (another endpoint or Slack user) while rows still wait asks first.
-///   Then `connection.json` is written (a failure is shown and the old list goes on), the old
-///   list is closed, the new one starts on the candidate gateway (its MCP session carries on),
-///   and logins no list uses any more are deleted.
+/// - Connect: a new owner (another endpoint or Slack user) ends the old connection, so while
+///   rows still wait it asks first. Then `connection.json` is written (a failure is shown and the
+///   old list goes on), the old list is closed, the new one starts on the candidate gateway (its
+///   MCP session carries on), and logins no list uses any more are deleted. The new list finds
+///   the old owner's `state.json` and deletes it with the photos (`ConnectionSession`).
 @MainActor public final class ConnectionManager {
     /// Builds the list for an endpoint; `candidate` is setup's signed-in gateway, nil at launch.
     public typealias MakeSession = @MainActor (_ endpoint: URL, _ candidate: Gateway?) -> ManagedSession

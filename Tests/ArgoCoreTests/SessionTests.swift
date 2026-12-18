@@ -131,7 +131,7 @@ final class Pauses: @unchecked Sendable {
         #expect(session.snapshot.rows.map(\.id) == [item(10).id])
     }
 
-    @Test func anotherSlackUserStartsAFreshListAndSetsTheOldAside() async throws {
+    @Test func anotherSlackUserStartsAFreshListAndDeletesTheOld() async throws {
         let dir = TempDir()
         defer { dir.remove() }
         var old = ListState(owner: ConnectionOwner(endpoint: testEndpoint, userId: "U9"))
@@ -145,9 +145,11 @@ final class Pauses: @unchecked Sendable {
         try await session.pollOnce()
         #expect(session.snapshot.rows.map(\.id) == [item(20).id])
         // The note is a problem with the list, not with Slack: the status stays ok.
-        #expect(session.snapshot.problem == .setAside)
+        #expect(session.snapshot.problem == .listReplaced)
         #expect(session.snapshot.status == .ok(lastCheck: clock.now))
-        #expect(FileManager.default.fileExists(atPath: dir.file("state.set-aside-5000.json").path))
+        await session.flushSaves()
+        // Only the new user's list is on disk: nothing was set aside.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.url.path) == ["state.json"])
 
         // The note goes after a while; the list stays the new user's.
         clock.now = clock.now.addingTimeInterval(ConnectionSession.noticeDuration + 1)
@@ -159,8 +161,8 @@ final class Pauses: @unchecked Sendable {
     }
 
     /// Signing in again as someone else: whoami runs after the sign-in, the first user's list is
-    /// set aside and the window shows the new user's (empty) list.
-    @Test func signInAsAnotherUserSetsTheOldListAside() async throws {
+    /// deleted with its photos and the window shows the new user's (empty) list.
+    @Test func signInAsAnotherUserDeletesTheOldList() async throws {
         let dir = TempDir()
         defer { dir.remove() }
         let who = Who("U1")
@@ -182,11 +184,122 @@ final class Pauses: @unchecked Sendable {
         await session.settle()
         await eventually { session.snapshot.rows.isEmpty && !pauses.all.isEmpty }
         #expect(session.snapshot.rows.isEmpty)
-        #expect(session.snapshot.problem == .setAside)
-        #expect(FileManager.default.fileExists(atPath: dir.file("state.set-aside-7000.json").path))
+        #expect(session.snapshot.problem == .listReplaced)
+        #expect(!FileManager.default.fileExists(atPath: dir.file("state.set-aside-7000.json").path))
         await session.close()
         guard case .loaded(let state) = await saved(dir) else { Issue.record("not saved"); return }
         #expect(state.selfId == "U2" && state.openItems.isEmpty)
+    }
+
+    /// A photo cache in `dir/avatars` holding one downloaded photo, read by the session at start.
+    func cachedPhoto(_ dir: TempDir) throws -> AvatarCache {
+        let folder = dir.file("avatars")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("photo".utf8).write(to: folder.appendingPathComponent("U2.jpg"))
+        let checked = Int(Date().timeIntervalSince1970)
+        try Data(#"{"U2":{"url":"https://avatars.example/u2_72.jpg","checked":\#(checked),"file":"U2.jpg"}}"#.utf8)
+            .write(to: folder.appendingPathComponent("index.json"))
+        return AvatarCache(directory: folder, lookup: { _ in [:] }, transport: StubTransport { _ in (500, [:], Data()) })
+    }
+
+    /// Setup or the first read finds another gateway's saved list: that connection ended, so its
+    /// file, its photos and that gateway's login are deleted, and nothing is set aside.
+    @Test func anotherGatewaysSavedListIsDeletedWithItsPhotosAndLogin() async throws {
+        let dir = TempDir()
+        defer { dir.remove() }
+        let old = URL(string: "https://old-gw.example/mcp")!
+        var saved = ListState(owner: ConnectionOwner(endpoint: old, userId: "U1"))
+        saved.merge([dm(10)])
+        try await StateFile(url: dir.file("state.json")).save(saved)
+        let avatars = try cachedPhoto(dir)
+        let deleted = Log()
+        let session = ConnectionSession(endpoint: testEndpoint, fetcher: StubFetcher(),
+                                        stateFile: StateFile(url: dir.file("state.json")),
+                                        hasLogin: { false }, whoami: { ("U1", "Ada Quill") }, login: {},
+                                        deleteOtherLogin: { deleted.add($0.absoluteString) },
+                                        openURL: { _ in }, avatars: avatars)
+        session.start()
+        await session.loadSaved()
+        await eventually { !FileManager.default.fileExists(atPath: dir.file("avatars").path) }
+        await session.settle()
+        #expect(session.snapshot.rows.isEmpty && session.snapshot.photos.isEmpty)
+        #expect(session.snapshot.problem == .listReplaced)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.url.path).isEmpty)
+        #expect(deleted.all == [old.absoluteString])
+        await session.close()
+    }
+
+    /// Sign Out ends the connection: the login, the list, `state.json` and the photos go, and the
+    /// next sign-in starts a new list.
+    @Test func signOutDeletesTheListAndItsPhotos() async throws {
+        let dir = TempDir()
+        defer { dir.remove() }
+        let fetcher = StubFetcher()
+        fetcher.result = [dm(10)]
+        let logins = Counter(), loginDeletes = Counter()
+        let pauses = Pauses()
+        let session = ConnectionSession(endpoint: testEndpoint, fetcher: fetcher,
+                                        stateFile: StateFile(url: dir.file("state.json")),
+                                        whoami: { ("U1", "Ada Quill") }, login: { logins.bump() },
+                                        deleteLogin: { loginDeletes.bump() },
+                                        openURL: { _ in }, avatars: try cachedPhoto(dir), sleep: pauses.sleep)
+        session.start()
+        await eventually { !pauses.all.isEmpty && !session.snapshot.photos.isEmpty }
+        await session.flushSaves()
+        #expect(session.snapshot.rows.count == 1 && session.snapshot.selfName == "Ada Quill")
+        #expect(FileManager.default.fileExists(atPath: dir.file("state.json").path))
+
+        session.signOut()
+        await session.settle()
+        await eventually { !FileManager.default.fileExists(atPath: dir.file("avatars").path) }
+        #expect(loginDeletes.value == 1)
+        #expect(session.snapshot.rows.isEmpty && session.snapshot.photos.isEmpty && session.snapshot.selfName == nil)
+        #expect(session.snapshot.status == .signedOut)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.url.path).isEmpty)
+
+        // Signing in again starts a new list: only what Slack reports now.
+        fetcher.result = [item(20)]
+        session.signIn()
+        await session.settle()
+        await eventually { session.snapshot.rows.count == 1 && pauses.all.count >= 2 }
+        #expect(logins.value == 1)
+        #expect(session.snapshot.rows.map(\.id) == [item(20).id])
+        await session.close()
+    }
+
+    /// A login that expires is not the end of the connection: nothing is deleted, and the next
+    /// sign-in goes on with the same list.
+    @Test func anExpiredLoginKeepsTheList() async throws {
+        let dir = TempDir()
+        defer { dir.remove() }
+        let fetcher = StubFetcher()
+        fetcher.result = [dm(10)]
+        let pauses = Pauses()
+        let session = ConnectionSession(endpoint: testEndpoint, fetcher: fetcher,
+                                        stateFile: StateFile(url: dir.file("state.json")),
+                                        whoami: { ("U1", "Ada Quill") }, login: {},
+                                        openURL: { _ in }, avatars: try cachedPhoto(dir), sleep: pauses.sleep)
+        try await session.pollOnce()
+        await session.flushSaves()
+        let rows = session.snapshot.rows.map(\.id)
+
+        fetcher.error = GatewayError.signedOut
+        session.start()
+        await eventually { session.snapshot.status == .signedOut }
+        #expect(session.snapshot.status == .signedOut)
+        #expect(session.snapshot.rows.count == 1)
+        #expect(FileManager.default.fileExists(atPath: dir.file("avatars/U2.jpg").path))
+        guard case .loaded(let kept) = await saved(dir) else { Issue.record("deleted"); return }
+        #expect(kept.openItems.map(\.id) == [dm(10).id])
+
+        fetcher.error = nil
+        fetcher.result = []
+        session.signIn()
+        await session.settle()
+        await eventually { !pauses.all.isEmpty }
+        #expect(rows.count == 1 && session.snapshot.rows.map(\.id) == rows)
+        #expect(session.snapshot.problem == nil)
+        await session.close()
     }
 
     @Test func aFailingSaveShowsAsAProblem() async throws {
@@ -516,7 +629,7 @@ final class Pauses: @unchecked Sendable {
                                          UserMessage(signInError: $0, host: "gw.example")] }
         let fixed: [UserMessage] = [.unreachable(host: "gw.example"), .noSlack, .signedOut, .slackUnreachable,
                                     .browserWaiting, .signInFailed, .signInTimedOut, .consentNeeded, .consentWaiting,
-                                    .saveFailed, .loadFailed, .newerVersion, .unreadable, .setAside]
+                                    .saveFailed, .loadFailed, .newerVersion, .unreadable, .listReplaced]
         for message in messages + fixed {
             #expect(!message.text.contains("HTTP") && !message.text.contains("JSON-RPC"), "\(message)")
             #expect(!message.text.contains("trouble") && !message.text.contains("<"), "\(message)")

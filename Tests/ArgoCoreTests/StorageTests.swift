@@ -54,31 +54,49 @@ import Testing
         #expect(any.selfId == nil)
     }
 
-    @Test func anotherOwnersFileIsSetAside() async throws {
+    @Test func anotherOwnersFileIsDeleted() async throws {
         let dir = TempDir()
         defer { dir.remove() }
         let file = StateFile(url: dir.file("state.json"), now: { Date(timeIntervalSince1970: 77) })
         try await file.save(sample())
 
         let other = ConnectionOwner(endpoint: URL(string: "https://other-gw.example/mcp")!, userId: "U1")
-        #expect(await file.load(owner: other) == .setAside(movedTo: dir.file("state.set-aside-77.json")))
+        #expect(await file.load(owner: other) == .otherOwner(previous: sample().owner))
         #expect(!FileManager.default.fileExists(atPath: dir.file("state.json").path))
 
-        // Another Slack user on the same endpoint: set aside too, under a name not yet taken.
+        // Another Slack user on the same endpoint: deleted too.
         try await file.save(sample())
         let user = ConnectionOwner(endpoint: testEndpoint, userId: "U9")
-        #expect(await file.load(owner: user) == .setAside(movedTo: dir.file("state.set-aside-77-2.json")))
-        #expect(await StateFile(url: dir.file("state.set-aside-77.json")).load(owner: owner) == .loaded(sample()))
+        #expect(await file.load(owner: user) == .otherOwner(previous: sample().owner))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.url.path).isEmpty)
     }
 
-    @Test func setAsideMovesTheCurrentFile() async throws {
+    @Test func deleteRemovesTheCurrentFile() async throws {
         let dir = TempDir()
         defer { dir.remove() }
-        let file = StateFile(url: dir.file("state.json"), now: { Date(timeIntervalSince1970: 9) })
-        #expect(try await file.setAside() == nil)
+        let file = StateFile(url: dir.file("state.json"))
+        #expect(await file.delete() == false)
         try await file.save(sample())
-        #expect(try await file.setAside() == dir.file("state.set-aside-9.json"))
+        #expect(await file.delete())
         #expect(await file.load(owner: owner) == .fresh)
+        // A revoked file (its list was replaced) is not deleted by the old list.
+        try await file.save(sample())
+        await file.revoke()
+        #expect(await file.delete() == false)
+        #expect(FileManager.default.fileExists(atPath: dir.file("state.json").path))
+    }
+
+    /// Lists an older Argo set aside go at launch; the list and unreadable files stay.
+    @Test func oldSetAsideFilesAreRemoved() async throws {
+        let dir = TempDir()
+        defer { dir.remove() }
+        let names = ["state.set-aside-77.json", "state.set-aside-77-2.json", "state.json",
+                     "state.unreadable-5.json", "connection.json"]
+        for name in names { try Data("{}".utf8).write(to: dir.file(name)) }
+        #expect(StateFile.removeSetAsideFiles(in: dir.url) == 2)
+        let left = try FileManager.default.contentsOfDirectory(atPath: dir.url.path).sorted()
+        #expect(left == ["connection.json", "state.json", "state.unreadable-5.json"])
+        #expect(StateFile.removeSetAsideFiles(in: dir.file("missing")) == 0)
     }
 
     @Test func unreadableFileIsMovedAsideNotLost() async throws {

@@ -31,7 +31,9 @@ A message id is `<channel id>:<ts>`. Addressed ids and points older than the old
 
 A search that read all its hits moves its watermark to the time its poll started. A search that stopped at the 10-page cap moves it only to the newest hit it read, so the next poll continues from there. Code: `Sources/ArgoCore/List/PollPlan.swift` `PollPlan`.
 
-The list belongs to one owner. A file whose `owner.endpoint` is not the current connection, or whose `owner.userId` is another Slack user than the one signed in, moves to `state.set-aside-<unix time>.json` and Argo starts a new list. A file whose owner has no `userId` yet takes the first user that signs in.
+The list belongs to one owner. A file whose `owner.endpoint` is not the current connection, or whose `owner.userId` is another Slack user than the one signed in, belongs to a connection that ended: Argo deletes it, with the photo cache (`avatars/`), and starts a new list. Sign Out ends the connection too: the login, `state.json` and `avatars/` are deleted, and the next sign-in starts a new list. A login that expires or fails to refresh ends nothing: the file stays and the next sign-in goes on with it. `connection.json` stays in every case. A file whose owner has no `userId` yet takes the first user that signs in.
+
+Nothing is set aside. Older Argo versions moved another owner's file to `state.set-aside-<unix time>.json`; the app deletes every such file in the data folder at launch (`StateFile.removeSetAsideFiles(in:)`, called from `AppDelegate` in the live mode only).
 
 Item:
 
@@ -58,9 +60,9 @@ Older and newer files:
 | does not decode | moved to `state.unreadable-<unix time>.json`; Argo starts with an empty list |
 | cannot be read (for example no permission) | left untouched; Argo saves nothing and says so in the banner |
 
-A file moved aside is never deleted. When the name is taken, `-2`, `-3`… is added before `.json`. A failed save shows and the list goes on in memory.
+An unreadable file moved aside is never deleted, so a parse bug never loses the user's list. When the name is taken, `-2`, `-3`… is added before `.json`. A failed save shows and the list goes on in memory.
 
-Where these show: every problem with the state file is one sentence in the window's banner (`UserMessage` in `Sources/ArgoCore/Session/UserMessage.swift`), kept apart from Slack's status, so the status strip's lamp and last check stay true. Lasting problems (a newer version, a file that cannot be read, a failed save) stay while they last; the notes that a file was moved aside show for 5 minutes. Tests: `SessionTests` in `Tests/ArgoCoreTests/SessionTests.swift`.
+Where these show: every problem with the state file is one sentence in the window's banner (`UserMessage` in `Sources/ArgoCore/Session/UserMessage.swift`), kept apart from Slack's status, so the status strip's lamp and last check stay true. Lasting problems (a newer version, a file that cannot be read, a failed save) stay while they last; the notes that a file was moved aside or another owner's list was deleted show for 5 minutes. Tests: `SessionTests` in `Tests/ArgoCoreTests/SessionTests.swift`.
 
 A replaced connection's session is closed before the next one reads the file: `ConnectionSession.close()` writes its last change, then refuses every later write. A second `close()` waits for the first. For quit, `ConnectionManager.shutdown()` closes setup and the list and returns once that last save and the login deletes already started are done; the app has to wait for it before it exits, or a row marked just before quitting comes back. Test: `shutdownFinishesThePendingSave` in `Tests/ArgoCoreTests/ConnectionManagerTests.swift`.
 
@@ -88,7 +90,7 @@ Setup writes the file once Slack answers, before the old list stops. A write tha
 
 ## Avatars
 
-`avatars/` holds `<user id>.<ext>` images (72 px Slack photos) and `index.json`. Code: `Sources/ArgoCore/Storage/AvatarCache.swift` `AvatarCache`; tests `AvatarTests` in `Tests/ArgoCoreTests/SlackTests.swift`. How photos are found: [Slack through the gateway](Slack%20through%20the%20gateway.md) "Profile photos".
+`avatars/` holds `<user id>.<ext>` images (72 px Slack photos) and `index.json`. The whole folder is deleted when its connection ends ("State"). Code: `Sources/ArgoCore/Storage/AvatarCache.swift` `AvatarCache`; tests `AvatarTests` in `Tests/ArgoCoreTests/SlackTests.swift`. How photos are found: [Slack through the gateway](Slack%20through%20the%20gateway.md) "Profile photos".
 
 `index.json` maps a user id to an entry:
 

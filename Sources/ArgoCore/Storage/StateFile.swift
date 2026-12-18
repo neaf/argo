@@ -6,8 +6,9 @@ public enum StateLoad: Equatable, Sendable {
     case loaded(ListState)
     /// No file yet.
     case fresh
-    /// The file belonged to another endpoint or Slack user; it was moved to the URL.
-    case setAside(movedTo: URL)
+    /// The file belonged to another endpoint or Slack user (`previous`, nil when it named none):
+    /// that connection ended, so the file was deleted and the list starts fresh.
+    case otherOwner(previous: ConnectionOwner?)
     /// The file did not decode; it was moved to the URL, never deleted.
     case unreadable(movedTo: URL)
     /// The file comes from a newer Argo. It stays untouched and this run saves nothing.
@@ -43,7 +44,7 @@ public actor StateFile {
         self.now = now
     }
 
-    /// The saved list for `owner`. Another owner's file is set aside and the list starts fresh;
+    /// The saved list for `owner`. Another owner's file is deleted and the list starts fresh;
     /// a version 2 file belongs to `owner.endpoint` and to the Slack user it names.
     public func load(owner: ConnectionOwner) -> StateLoad {
         let data: Data
@@ -73,7 +74,10 @@ public actor StateFile {
             // No version (the first format, no longer read), an older one, or not a state file.
             return moveAside("unreadable")
         }
-        guard let saved = state.owner, saved.accepts(owner) else { return moveAside("set-aside") }
+        guard let saved = state.owner, saved.accepts(owner) else {
+            removeFile()
+            return .otherOwner(previous: state.owner)
+        }
         if state.owner?.userId == nil { state.owner?.userId = owner.userId }
         return .loaded(state)
     }
@@ -95,26 +99,36 @@ public actor StateFile {
         }
     }
 
-    /// Moves the current file to `state.set-aside-<unix>.json` (another Slack user signed in).
-    /// Returns where it went, or nil when there was no file. When the move fails, saving stops,
-    /// so the other user's list is never overwritten.
-    public func setAside() throws -> URL? {
-        guard !revoked, !readOnly, FileManager.default.fileExists(atPath: url.path) else { return nil }
-        do {
-            return try move(to: "set-aside")
-        } catch {
-            readOnly = true
-            throw StorageError.io(String(describing: error))
-        }
+    /// Deletes the file: its connection ended (Sign Out, or another Slack user signed in).
+    /// Returns whether there was one. A file that cannot be deleted stays until the next save
+    /// replaces it.
+    @discardableResult
+    public func delete() -> Bool {
+        guard !revoked, !readOnly, FileManager.default.fileExists(atPath: url.path) else { return false }
+        removeFile()
+        return true
     }
 
-    /// After this, `save` and `setAside` do nothing: the list that owned this file was replaced.
+    /// Deletes the `state.set-aside-*.json` files an older Argo kept in `folder` when a
+    /// connection ended. Returns how many went.
+    @discardableResult
+    public static func removeSetAsideFiles(in folder: URL) -> Int {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        var removed = 0
+        for name in names where name.hasPrefix("state.set-aside-") && name.hasSuffix(".json") {
+            if (try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))) != nil { removed += 1 }
+        }
+        return removed
+    }
+
+    /// After this, `save` and `delete` do nothing: the list that owned this file was replaced.
     public func revoke() { revoked = true }
+
+    private func removeFile() { try? FileManager.default.removeItem(at: url) }
 
     private func moveAside(_ label: String) -> StateLoad {
         do {
-            let aside = try move(to: label)
-            return label == "set-aside" ? .setAside(movedTo: aside) : .unreadable(movedTo: aside)
+            return .unreadable(movedTo: try move(to: label))
         } catch {
             readOnly = true
             return .failed(String(describing: error))

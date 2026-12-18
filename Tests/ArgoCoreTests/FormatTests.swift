@@ -37,8 +37,8 @@ import Testing
         expected.teamId = "TFAKE01"
 
         #expect(load == .loaded(expected))
-        #expect(FileManager.default.fileExists(atPath: url.path))  // read in place, not set aside
-        // The same user signing in keeps the list; another user's sign-in would set it aside.
+        #expect(FileManager.default.fileExists(atPath: url.path))  // read in place, not moved
+        // The same user signing in keeps the list; another user's sign-in would delete it.
         #expect(await StateFile(url: url).load(owner: ConnectionOwner(endpoint: endpoint, userId: "UFAKE01")) == .loaded(expected))
 
         try await file.save(expected)

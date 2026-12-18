@@ -265,7 +265,7 @@ private struct Spinner: View {
 }
 
 /// The confirm step of a connection that starts a new list while the current one has rows
-/// waiting. The old list is not deleted: its file is set aside next to the new one
+/// waiting. The switch ends the old connection: its list and photos are deleted
 /// (docs/Data files.md "State").
 struct ConfirmNewList: View {
     let model: AppModel
@@ -278,7 +278,7 @@ struct ConfirmNewList: View {
         Para(Text("Your list from ") + Text(oldHost).fontWeight(.bold).foregroundColor(Theme.ink)
              + Text(" has \(count) \(count == 1 ? "item" : "items") waiting. ")
              + Text(newHost).fontWeight(.bold).foregroundColor(Theme.ink)
-             + Text(" starts a new list; Argo keeps the old one in a file and stops showing it."))
+             + Text(" starts a new list, and Argo deletes the old one."))
         Actions {
             Button("Cancel", action: model.setupCancel).buttonStyle(OutlineButtonStyle())
             Button("Start new list") { model.setupFlow?.confirmNewList() }.buttonStyle(PrimaryButtonStyle())

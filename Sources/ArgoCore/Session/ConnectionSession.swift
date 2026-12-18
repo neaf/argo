@@ -8,7 +8,8 @@ import Foundation
 /// it. Slack's approval page opens from `signIn()` or right after a sign-in.
 ///
 /// The saved list belongs to this endpoint and Slack user: whoami runs on the first poll and
-/// after every sign-in, and another user's list is set aside for a fresh one.
+/// after every sign-in. A connection ends when another owner's list is found or the user signs
+/// out: its list, `state.json` and photos are deleted (an expired login ends nothing).
 ///
 /// Every task it starts is stored here; `close()` cancels and awaits them all and revokes the
 /// state file, so a closed session never writes or calls back.
@@ -18,7 +19,7 @@ import Foundation
     /// The endpoint, and the Slack user once whoami answered or the saved list named one.
     public var owner: ConnectionOwner { state.owner ?? ConnectionOwner(endpoint: endpoint) }
 
-    /// How long a one-time note about the saved list (`unreadable`, `setAside`) stays.
+    /// How long a one-time note about the saved list (`unreadable`, `listReplaced`) stays.
     static let noticeDuration: TimeInterval = 300
 
     private let endpoint: URL
@@ -28,6 +29,8 @@ import Foundation
     private let whoami: @Sendable () async throws -> (id: String, name: String)
     private let login: @Sendable () async throws -> Void
     private let deleteLogin: @Sendable () async throws -> Void
+    /// Deletes the login of another endpoint whose saved list was found here.
+    private let deleteOtherLogin: @Sendable (URL) async -> Void
     private let resetConnection: @Sendable () async -> Void
     private let openURL: @Sendable (URL) -> Void
     private let now: @Sendable () -> Date
@@ -54,6 +57,7 @@ import Foundation
     private var loginCheck: Task<Void, Never>?
     private var loop: Task<Void, Never>?
     private var signInTask: Task<Void, Never>?
+    /// Sign Out's deletes, and the login of another endpoint whose list was found, one after another.
     private var signOutTask: Task<Void, Never>?
     private var avatarTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
@@ -114,6 +118,7 @@ import Foundation
                   whoami: { try await reader.whoami() },
                   login: { try await auth.login(openBrowser: openURL) },
                   deleteLogin: { try await auth.signOut() },
+                  deleteOtherLogin: { try? await vault.delete($0) },
                   resetConnection: { await mcp.reset() },
                   openURL: openURL, avatars: avatars, readSlackDesktopState: readSlackDesktopState,
                   autoSignIn: autoSignIn, now: now, sleep: sleep)
@@ -128,6 +133,7 @@ import Foundation
          whoami: @escaping @Sendable () async throws -> (id: String, name: String),
          login: @escaping @Sendable () async throws -> Void,
          deleteLogin: @escaping @Sendable () async throws -> Void = {},
+         deleteOtherLogin: @escaping @Sendable (URL) async -> Void = { _ in },
          resetConnection: @escaping @Sendable () async -> Void = {},
          openURL: @escaping @Sendable (URL) -> Void,
          avatars: AvatarCache? = nil,
@@ -142,6 +148,7 @@ import Foundation
         self.whoami = whoami
         self.login = login
         self.deleteLogin = deleteLogin
+        self.deleteOtherLogin = deleteOtherLogin
         self.resetConnection = resetConnection
         self.openURL = openURL
         self.avatars = avatars
@@ -204,9 +211,9 @@ import Foundation
         beginSignIn()
     }
 
-    /// Sign out from the menu: this endpoint's login is deleted (other endpoints' logins stay),
-    /// polling stops, and the browser does not open by itself (only Sign in opens it again). The
-    /// list stays as it was.
+    /// Sign out from the menu ends the connection: this endpoint's login (other endpoints' logins
+    /// stay), the list, `state.json` and the photos are deleted, polling stops, and the browser
+    /// does not open by itself (only Sign in opens it again; the next sign-in starts a new list).
     public func signOut() {
         guard !closed else { return }
         stop()
@@ -220,10 +227,55 @@ import Foundation
         pendingApproval = nil
         signInFailed = false
         autoSignInUsed = true
+        forgetList()
+        removePhotos()
         update(.signedOut)
         let previous = signOutTask, deleteLogin = self.deleteLogin
         // A failed delete leaves a login on disk; the next Sign in replaces it.
-        signOutTask = Task { await previous?.value; try? await deleteLogin() }
+        signOutTask = Task { [weak self] in
+            await previous?.value
+            try? await deleteLogin()
+            await self?.deleteSavedList()
+        }
+    }
+
+    /// Deletes `state.json` once a load or save in flight is done, so neither brings the list
+    /// back.
+    private func deleteSavedList() async {
+        await loadTask?.value
+        forgetList()
+        await deleteStateFile()
+    }
+
+    /// Drops the pending save, waits for the one being written, then deletes the file.
+    @discardableResult
+    private func deleteStateFile() async -> Bool {
+        pendingSave = nil
+        while let task = saveTask { await task.value }
+        return await stateFile.delete()
+    }
+
+    /// An empty list for this endpoint, with no Slack user yet.
+    private func forgetList() {
+        state = ListState(owner: ConnectionOwner(endpoint: endpoint))
+        lastAddressed = nil
+        rows = state.rows
+        notify()
+    }
+
+    /// Deletes the photo cache once the photo work in flight is done, so it writes nothing after.
+    private func removePhotos() {
+        guard let avatars else { return }
+        let running = avatarTask
+        running?.cancel()
+        avatarFiles = [:]
+        avatarTask = Task { [weak self] in
+            await running?.value
+            await avatars.removeAll()
+            guard let self, !self.closed, !Task.isCancelled else { return }
+            self.avatarTask = nil
+            self.notify()
+        }
     }
 
     // MARK: Start, stop, close
@@ -362,9 +414,16 @@ import Foundation
         switch result {
         case .loaded(let saved): state = saved
         case .fresh: state = fresh
-        case .setAside:
+        case .otherOwner(let previous):
+            // That connection ended: its file is gone, and its photos and its login go too.
             state = fresh
-            showNotice(.setAside)
+            showNotice(.listReplaced)
+            removePhotos()
+            if let old = previous?.endpoint, old != endpoint {
+                // Chained with Sign Out's deletes, which `close()` awaits.
+                let previous = signOutTask, deleteOtherLogin = self.deleteOtherLogin
+                signOutTask = Task { await previous?.value; await deleteOtherLogin(old) }
+            }
         case .unreadable:
             state = fresh
             showNotice(.unreadable)
@@ -471,22 +530,21 @@ import Foundation
         refreshAvatars()
     }
 
-    /// Binds the list to the signed-in Slack user. Another user than the list's owner gets a
-    /// fresh list; the old file is set aside first, so it is never overwritten.
+    /// Binds the list to the signed-in Slack user. Another user than the list's owner ends that
+    /// user's connection: its file and photos are deleted and a fresh list starts. The login
+    /// stays: it is the new user's.
     private func adopt(userId: String) async throws {
         guard let known = state.selfId, known != userId else {
             state.owner = ConnectionOwner(endpoint: endpoint, userId: userId)
             return
         }
-        do {
-            if try await stateFile.setAside() != nil { showNotice(.setAside) }
-        } catch {
-            loadProblem = .loadFailed
-        }
+        let hadFile = await deleteStateFile()
         try checkOpen()
         state = ListState(owner: ConnectionOwner(endpoint: endpoint, userId: userId))
         lastAddressed = nil
         rows = state.rows
+        if hadFile { showNotice(.listReplaced) }
+        removePhotos()
         notify()
     }
 

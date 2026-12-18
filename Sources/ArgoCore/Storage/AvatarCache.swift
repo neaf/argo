@@ -40,6 +40,12 @@ public actor AvatarCache {
         index = data.flatMap { try? Self.decoder.decode([String: Entry].self, from: $0) } ?? [:]
     }
 
+    /// Deletes every photo and `index.json`: the connection they were fetched for ended.
+    public func removeAll() {
+        index = [:]
+        try? FileManager.default.removeItem(at: directory)
+    }
+
     /// Ids worth asking Slack about: user ids, not the system sender. Only `U` and capitals or
     /// digits: the id becomes a file name, and ids also come from a `state.json` anyone can edit.
     public static func isLookupable(_ id: String) -> Bool {

@@ -13,6 +13,8 @@ private let gatewayB = URL(string: "https://b.example/mcp")!
     let vault: LoginVault
     var made: [ConnectionSession] = []
     var fetchers: [URL: StubFetcher] = [:]
+    /// The Slack user the next launch-style list's whoami answers.
+    var user = "U1"
 
     init(_ dir: TempDir, _ vault: LoginVault) {
         self.dir = dir
@@ -33,10 +35,10 @@ private let gatewayB = URL(string: "https://b.example/mcp")!
             session = ConnectionSession(gateway: candidate, stateFile: file, avatarDirectory: nil, openURL: { _ in },
                                         autoSignIn: false, sleep: { _ in try? await Task.sleep(for: .seconds(3600)) })
         } else {
-            let vault = self.vault
+            let vault = self.vault, user = self.user
             session = ConnectionSession(endpoint: endpoint, fetcher: fetcher(endpoint), stateFile: file,
                                         hasLogin: { (try? await vault.load(endpoint)) != nil },
-                                        whoami: { ("U1", "Ada Quill") }, login: {}, openURL: { _ in },
+                                        whoami: { (user, "Ada Quill") }, login: {}, openURL: { _ in },
                                         sleep: { _ in try? await Task.sleep(for: .milliseconds(5)) })
         }
         made.append(session)
@@ -192,6 +194,62 @@ private let gatewayB = URL(string: "https://b.example/mcp")!
         manager.finishSetup()
         #expect(manager.setup == nil)
         await new.close()
+        // The switch ended the old connection: its list is deleted, nothing is set aside.
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.url.path)
+        #expect(!names.contains { $0.hasPrefix("state.set-aside") })
+        let state = try? Data(contentsOf: dir.file("state.json"))
+        #expect(state.map { !String(decoding: $0, as: UTF8.self).contains("a.example") } ?? true)
+    }
+
+    /// Change connection to another Slack user on the same gateway: once the new list learns who
+    /// signed in, the old user's list is deleted.
+    @Test func switchingToAnotherSlackUserDeletesTheOldList() async throws {
+        let dir = TempDir()
+        defer { dir.remove() }
+        let vault = try await memoryVault(sampleCredentials(resource: gatewayA))
+        let connections = ConnectionFile(url: dir.file("connection.json"))
+        try connections.save(.gateway(gatewayA))
+        let lists = Lists(dir, vault)
+        lists.fetcher(gatewayA).result = [dm(1_700_000_000)]
+        let manager = manager(lists, connections) {
+            ScriptedBackend(onSignIn: self.savingSignIn(vault), onWhoami: { _ in ("U7", "Bo Reed") })
+        }
+        manager.launch()
+        let old = try #require(lists.made.first)
+        await eventually { old.snapshot.rows.count == 1 }
+
+        // Cancel at the confirm step keeps everything.
+        manager.changeConnection()
+        var flow = try #require(manager.setup)
+        flow.keychainPause = .zero
+        flow.setAddress(gatewayA.absoluteString)
+        flow.submit()
+        await waitFor(flow, .confirmNewList(openCount: 1, oldHost: "a.example"))
+        #expect(flow.snapshot.stage == .confirmNewList(openCount: 1, oldHost: "a.example"))
+        manager.cancelSetup()
+        #expect(manager.session === old && old.snapshot.rows.count == 1)
+        #expect(lists.made.count == 1)
+
+        // Confirmed: the new list learns it is U7 and deletes U1's list.
+        lists.user = "U7"
+        lists.fetcher(gatewayA).result = []
+        manager.changeConnection()
+        flow = try #require(manager.setup)
+        flow.keychainPause = .zero
+        flow.setAddress(gatewayA.absoluteString)
+        flow.submit()
+        await waitFor(flow, .confirmNewList(openCount: 1, oldHost: "a.example"))
+        flow.confirmNewList()
+        await waitFor(flow, .found)
+        let new = try #require(lists.made.last)
+        #expect(new !== old)
+        await eventually { new.snapshot.problem == .listReplaced }
+        #expect(new.snapshot.rows.isEmpty && new.snapshot.problem == .listReplaced)
+        await new.close()
+        guard case .loaded(let state) = await StateFile(url: dir.file("state.json"))
+            .load(owner: ConnectionOwner(endpoint: gatewayA, userId: "U7")) else { Issue.record("not saved"); return }
+        #expect(state.selfId == "U7" && state.openItems.isEmpty)
+        #expect(try await vault.load(gatewayA) != nil)  // the login is the new user's
     }
 
     /// `connection.json` cannot be written: setup says so and the old list goes on with its login.

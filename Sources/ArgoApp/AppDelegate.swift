@@ -97,6 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `~/Library/Application Support/Argo/`, the login or Claude Code's config.
     private func liveManager() -> ConnectionManager {
         let paths = ArgoPaths.live()
+        // Lists an older Argo set aside when a connection ended are deleted (docs/Data files.md "State").
+        let folder = paths.folder
+        Task.detached(priority: .utility) { StateFile.removeSetAsideFiles(in: folder) }
         let vault = LoginStorage.vault(paths: paths)
         let home = FileManager.default.homeDirectoryForCurrentUser
         return ConnectionManager(

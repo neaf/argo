@@ -119,8 +119,25 @@ final class StatusItem: NSObject, NSMenuDelegate {
     /// The current list keeps running until the new connection is found.
     @objc private func changeConnectionChosen() { changeConnection() }
 
-    /// Removes the login; the banner keeps Sign in, and no browser page opens by itself.
-    @objc private func signOut() { model.signOut() }
+    /// Ends the connection: the login, the list and its photos go; the banner keeps Sign in, and
+    /// no browser page opens by itself. With rows waiting it asks first; Cancel keeps everything.
+    @objc private func signOut() {
+        let count = model.rows.count
+        if count > 0, !Self.confirmSignOut(count: count, host: model.connectionHost) { return }
+        model.signOut()
+    }
+
+    /// The same question as setup's "Start a new list?" step, for Sign Out.
+    private static func confirmSignOut(count: Int, host: String?) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Sign out and delete your list?"
+        alert.informativeText = "Your list\(host.map { " from \($0)" } ?? "") has \(count) \(count == 1 ? "item" : "items") "
+            + "waiting. Signing out deletes it; the next sign-in starts a new list."
+        alert.addButton(withTitle: "Sign Out")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        return alert.runModal() == .alertFirstButtonReturn
+    }
 
     @objc private func toggleLogin() { loginItem.toggle() }
 
