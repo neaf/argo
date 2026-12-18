@@ -69,3 +69,17 @@ All run from the repository root and write only under `build/` and `.build/`.
 | `scripts/render-check.sh [--update]` | `bundle.sh --out .build/verify`, then `Argo --render-png .build/render`, then compares each PNG's name and pixel size with `Tests/render-sizes.txt`; `--update` rewrites that file | `render OK <n> states` or the differing lines |
 
 Pixel sizes are those of the build Mac's renders; another Mac may render other sizes, and `--update` records its own. The `--out` bundle is for checks: being signed ad hoc, it gets a Keychain prompt in a shared build ([Keychain and code signing](Keychain%20and%20code%20signing.md) "Access prompts and signing identity").
+
+## Trying a build
+
+To see the window on invented data, with no gateway and no sign-in:
+
+```sh
+open build/Argo.app --args --fake           # a busy list
+open build/Argo.app --args --fake few       # also: empty, signedout
+open build/Argo.app --args --fake setup     # the setup steps with scripted answers
+```
+
+A fake run writes only to its own temporary folder and removes it when you quit from its menu. It never changes the sign-in, the list or the window position of your real Argo.
+
+`scripts/bundle.sh` also builds `argo-probe`, a terminal tool that checks the gateway path: sign-in, who you are, and a fetch of your messages. Run `.build/release/argo-probe` without a command to see its commands. It uses the gateway that setup saved, or the one you pass with `--gateway <address>`.

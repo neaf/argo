@@ -4,6 +4,15 @@ Argo reads Slack through an MCP gateway that runs in "code mode": the gateway hi
 
 Examples use the fictional host `gateway.example`.
 
+## What Argo needs from a gateway
+
+- It speaks MCP over streamable HTTP at an `https` address. Plain `http` is accepted only on `localhost`.
+- It signs you in with OAuth itself: dynamic client registration for a public client, PKCE, and a redirect to `http://127.0.0.1`.
+- It runs in code mode and offers the portal tools `portal_list_servers`, `portal_toggle_single_server` and `portal_codemode_execute`.
+- Its Slack server has the id `slack-mcp` and offers the tools `slack_read_user_profile`, `slack_search_public_and_private` and `slack_search_users`.
+
+No gateway product is named here as tested. Argo cannot use Slack's own MCP server directly: [Slack through the gateway](Slack%20through%20the%20gateway.md) "Slack's own MCP server" says why.
+
 ## Portal tools
 
 `tools/list` on the gateway returns only portal tools. Source: a live `tools/list` capture against a working gateway (not published, as it names the host). Code: the names, the server list parse and the toggle are all in `Sources/ArgoCore/Gateway/PortalTools.swift` `PortalTools`.

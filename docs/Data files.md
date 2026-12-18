@@ -10,7 +10,7 @@ Everything Argo writes on the Mac. All files are JSON written atomically (a temp
 | `~/Library/Application Support/Argo/avatars/` | profile photos and `index.json` | Avatars |
 | UserDefaults of `dev.argo.app`, key `panelAnchor` | where the window sits | Window position |
 
-`--fake` and `--render-png` runs write nothing in the `Argo` folder. A `--fake` run still saves the window position when the window is dragged.
+`--fake` and `--render-png` runs write nothing in the `Argo` folder, and a `--fake` run keeps the window position in memory only.
 
 ## State
 

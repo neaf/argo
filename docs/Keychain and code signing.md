@@ -66,6 +66,11 @@ One item holds the logins of every gateway. Argo reads the item only in builds t
 - Workaround: sign with a stable self-signed code-signing certificate named `Argo Local Signing` when the login keychain has one; fall back to ad hoc signing without it. Development builds keep the login in a file instead (next section), so they never touch the Keychain.
 - Code: `scripts/bundle.sh` (the `identity` lines).
 
+To create the certificate once:
+
+1. Open Keychain Access and choose Keychain Access > Certificate Assistant > Create a Certificate.
+2. Enter the name `Argo Local Signing`, set Identity Type to Self Signed Root and Certificate Type to Code Signing, then click Create.
+
 The local certificate is self-signed and untrusted. `security find-identity -p codesigning` lists it with `CSSMERR_TP_NOT_TRUSTED`, and `codesign` still signs with it. With `-v` (valid identities only) the list hides it, so the script runs without `-v`. Source: command output on the build Mac.
 
 `argo-probe` is signed with the same identity and the identifier `dev.argo.probe`, so it gets its own entry in the item's access list. `bundle.sh --out <dir>` signs its app ad hoc and leaves the probes as they are. Code: `scripts/bundle.sh`.
