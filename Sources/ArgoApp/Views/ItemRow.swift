@@ -1,7 +1,9 @@
+import AppKit
 import ArgoCore
 import SwiftUI
 
 /// One row: a DM conversation or a mention. Grid: photo | text | actions.
+/// A click anywhere else on the row opens it in Slack.
 struct ItemRow: View {
     let row: DisplayRow
     let model: AppModel
@@ -132,8 +134,11 @@ struct ItemRow: View {
             if !isLast { Rule() }
         }
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        // A click anywhere but the two buttons opens the row; the buttons take their own clicks.
+        .onTapGesture(perform: onOpen)
+        .onHover(perform: hover)
         .onAppear(perform: settle)
+        .onDisappear { hover(false) }
         .onChange(of: arrival?.generation) { _, generation in
             if generation != nil { replay() }
         }
@@ -172,6 +177,14 @@ struct ItemRow: View {
         }
         guard let prefix = RowLabels.previewPrefix(row, preview: preview) else { return Text(body) }
         return Text(prefix).fontWeight(.semibold) + Text(body)
+    }
+
+    /// Hover look plus the pointing hand. Push and pop stay paired, also when the row goes away
+    /// under the pointer (Mark addressed).
+    private func hover(_ inside: Bool) {
+        guard inside != hovering else { return }
+        hovering = inside
+        if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
     }
 
     /// Arrival: the wash holds 2.5 s, then fades by 5 s; the "New" tag fades out at 4-5 s. Under
