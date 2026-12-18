@@ -129,8 +129,8 @@ Areas: GATE (gateway connection and sign-in), SETUP (guided setup and change of 
   Code: `Sources/ArgoApp/Views/StatusStrip.swift`, `Sources/ArgoCore/Presentation/ListPresenter.swift`
 - FR-LIST-05: When the source is not OK or has a problem, a red banner under the header shows "Signed out of Slack.", the error or the file problem, "The list below is from the last check." when rows exist, and Sign in when sign-in is possible. Rows dim to 0.62 while the list is stale.
   Code: `Sources/ArgoApp/Views/ArgoRoot.swift`, `Sources/ArgoApp/Views/ItemRow.swift`
-- FR-LIST-06: Empty list opened by hand shows "Nothing to address" (or "Not watching yet" when signed out) and "Last checked at <time>".
-  Code: `Sources/ArgoApp/Views/ArgoRoot.swift`
+- FR-LIST-06: Empty list opened by hand shows the empty note: no text, one row's height, three dots centred in it like an ellipsis (4 pt dots, 4 pt gaps), a little darker than the panel and gently pressed in (darkest at the top, a faint lighter edge 1 px below). No motion. VoiceOver reads it as one element, "Nothing to address" (or "Not watching yet" when signed out).
+  Code: `Sources/ArgoApp/Views/ArgoRoot.swift`, `Sources/ArgoApp/Views/Theme.swift`
 - FR-LIST-07: When unseen arrivals sit outside the viewport, a "N new below" (or "N new above") line shows at that edge; a click scrolls to it in 0.35 s. Rows that come into view, also by a viewport size change, are marked seen.
   Code: `Sources/ArgoApp/Views/ItemList.swift`, `Sources/ArgoCore/Presentation/ListPresenter.swift`
 - FR-LIST-08: Arrival: a new row slides in (opacity + 4 pt), a faint white wash over the whole row, the Mark addressed cell included, holds 2.5 s and fades by 5 s, a "New" tag fades out at 4-5 s. A conversation row that gets a new message replays the wash and tag. Each arrival's marks last 5 s from its own time, also when another arrival comes in meanwhile. Under Reduce Motion both drop at 5 s without animation.

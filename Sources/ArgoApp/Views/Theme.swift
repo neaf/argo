@@ -29,6 +29,10 @@ enum Theme {
     static let alertEdge = Color(hex: 0x776755)
     static let shadowColor = Color(hex: 0x04140E)
     static let edge = Color(hex: 0x041810).opacity(0.55)
+    /// The empty note's dots: `shadowColor` mixed 20% into `panel2` (sRGB), precomputed, at the
+    /// dot's top, fading to `panel2`; a faint white edge shows below each dot.
+    static let emptyDotTop = Color(hex: 0x214C3B)
+    static let emptyDotEdge = ink.opacity(0.06)
 
     // Geometry. The tips card draws its leader lines from these too.
 
@@ -66,6 +70,8 @@ enum Theme {
     static let stripCellInsets = EdgeInsets(top: 7, leading: 12, bottom: 6, trailing: 12)
     /// A row counts as in view once it reaches this far past the list's edge.
     static let seenMargin: CGFloat = 12
+    /// The empty note's dots, and the gap between them.
+    static let emptyDot: CGFloat = 4
 
     static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight)

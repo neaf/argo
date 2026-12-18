@@ -86,7 +86,7 @@ struct ArgoWindow: View {
         // the window and shrink it again).
         ZStack(alignment: .top) {
             if model.rows.isEmpty {
-                EmptyNote(signedOut: model.canSignIn && !model.statusOK, lastCheck: model.lastCheck)
+                EmptyNote(signedOut: model.canSignIn && !model.statusOK)
                     .transition(.opacity)
             } else {
                 ItemList(model: model)
@@ -168,41 +168,33 @@ private struct Banner: View {
     }
 }
 
-/// The empty list, opened by hand, with the time of the last successful check.
+/// The empty list, opened by hand: three small dots pressed into the green, in one row's place.
 private struct EmptyNote: View {
     let signedOut: Bool
-    let lastCheck: Date?
 
     var body: some View {
-        // At least as tall as the row it replaces, so marking the last row addressed (and Undo)
-        // leaves the window's height and the status strip where they are.
+        // As tall as the row it replaces, so marking the last row addressed (and Undo) leaves
+        // the window's height and the status strip where they are.
         ZStack {
             RowHeight().hidden()
-            note
-        }
-    }
-
-    private var note: some View {
-        VStack(spacing: 2) {
-            Text(signedOut ? "Not watching yet" : "Nothing to address")
-                .font(Theme.ui(13, .bold))
-            Text(signedOut ? "Sign in to Slack and mentions and direct messages to you show up here."
-                           : "Mentions and direct messages to you show up here.")
-                .font(Theme.ui(12.5))
-                .foregroundStyle(Theme.ink2)
-                .lineSpacing(3)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            if let lastCheck, lastCheck != .distantPast {
-                Text("Last checked at \(lastCheck.formatted(date: .omitted, time: .shortened))")
-                    .font(Theme.ui(11.5))
-                    .foregroundStyle(Theme.ink3)
-                    .monospacedDigit()
-                    .padding(.top, 4)
+            HStack(spacing: Theme.emptyDot) {
+                ForEach(0..<3, id: \.self) { _ in PressedDot() }
             }
         }
-        .padding(EdgeInsets(top: 22, leading: 16, bottom: 24, trailing: 16))
         .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(signedOut ? "Not watching yet" : "Nothing to address")
+    }
+}
+
+/// One dot of the empty note: a shade darker than the panel, darkest at its top, over a faint
+/// lighter edge 1 px below it, so it reads as pressed in.
+private struct PressedDot: View {
+    var body: some View {
+        Circle()
+            .fill(LinearGradient(colors: [Theme.emptyDotTop, Theme.panel2], startPoint: .top, endPoint: .bottom))
+            .background(Circle().fill(Theme.emptyDotEdge).offset(y: 0.5))
+            .frame(width: Theme.emptyDot, height: Theme.emptyDot)
     }
 }
 
