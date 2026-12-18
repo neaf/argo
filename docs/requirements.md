@@ -1,6 +1,6 @@
 # Requirements
 
-What Argo does: a macOS menu-bar app that keeps one floating list of the Slack messages waiting for the user (direct mentions, DMs and group DMs) until the user marks each one addressed. It reads Slack only through a company MCP gateway with a code-mode portal.
+What Argo does: a macOS menu-bar app that keeps one floating list of the Slack messages waiting for the user (direct mentions, DMs and group DMs) until the user marks each one addressed. It reads Slack only through an MCP gateway with a code-mode portal.
 
 Each requirement has an ID (`FR-<AREA>-NN`, `NFR-NN`, `CON-<SYSTEM>-NN`) that code reviews, tests and agents cite. `Code:` names where it is built. How the modules fit together: [architecture.md](architecture.md). Facts about external systems live in the topic docs linked under "Constraints from external systems".
 
@@ -55,7 +55,7 @@ Areas: GATE (gateway connection and sign-in), SETUP (guided setup and change of 
   Code: `Sources/ArgoCore/Session/ConnectionManager.swift`
 - FR-SETUP-07: In a Keychain build, before macOS's Keychain prompt first appears, the window says in one line what Argo stores there and to choose Always Allow (a short pause so the person reads it). File builds skip the line and the pause.
   Code: `Sources/ArgoCore/Session/SetupFlow.swift`, `Sources/ArgoApp/Views/SetupParts.swift`
-- FR-SETUP-08: When Slack's consent page appears, it is its own step, titled "One more page in your browser", saying Slack asks whether the company gateway may use Slack for the person and that Argo only reads. While it is open Argo polls the server list and whoami without toggling. After the 300 s wait the step times out; Check again asks Slack once more with the existing login and waits a fresh 300 s; it never starts a new sign-in.
+- FR-SETUP-08: When Slack's consent page appears, it is its own step, titled "One more page in your browser", saying Slack asks whether the MCP gateway may use Slack for the person and that Argo only reads. While it is open Argo polls the server list and whoami without toggling. After the 300 s wait the step times out; Check again asks Slack once more with the existing login and waits a fresh 300 s; it never starts a new sign-in.
   Code: `Sources/ArgoCore/Session/SetupFlow.swift`, `Sources/ArgoCore/Slack/SlackAccess.swift`
 - FR-SETUP-09: Result step: "Signed in as <name>", through <host>, counts of conversations, mentions and in-thread mentions over the last 24 hours (dashes pulse while looking back), a Launch at Login box, Next. At first setup the box is ticked. During Change connection it starts from the current login-item state.
   Code: `Sources/ArgoApp/Views/SetupParts.swift`, `Sources/ArgoApp/Model/AppModel.swift`

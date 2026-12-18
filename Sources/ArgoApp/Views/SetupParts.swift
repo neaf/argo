@@ -94,7 +94,7 @@ struct WhereToFind: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            note("Not sure? In Claude Code, run this command and copy your company gateway's https address. It often ends in /mcp.")
+            note("Not sure? In Claude Code, run this command and copy your MCP gateway's https address. It often ends in /mcp.")
             Button(action: copy) {
                 HStack(spacing: 8) {
                     Text(Self.command).font(Theme.mono(11.5, .semibold)).foregroundStyle(Theme.ink)
@@ -161,7 +161,7 @@ struct SetupAlert: View {
         switch problem {
         case .invalid: "Paste the full address, like \(AddressField.placeholder)."
         case .message(.unreachable), .message(.notMCP):
-            "Check the address. Your company's IT team can give you the right one."
+            "Check the address. The team that runs your MCP gateway can give you the right one."
         case .message: "Try again, or check the address."
         }
     }

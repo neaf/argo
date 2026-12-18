@@ -56,7 +56,7 @@ struct SetupCard: View {
             Actions { Button("Cancel", action: model.setupCancel).buttonStyle(OutlineButtonStyle()) }
         case .approval:
             Title("One more page in your browser")
-            Para(Text("Slack asks whether your company's gateway may use Slack for you. Allow it there: that is what lets Argo see your mentions and DMs. Argo only ever reads, whatever the page lists. It checks again every few seconds."))
+            Para(Text("Slack asks whether your MCP gateway may use Slack for you. Allow it there: that is what lets Argo see your mentions and DMs. Argo only ever reads, whatever the page lists. It checks again every few seconds."))
             ProgressList(rows: setup.progress)
             Actions {
                 Button("Cancel", action: model.setupCancel).buttonStyle(OutlineButtonStyle())
@@ -102,10 +102,10 @@ struct SetupCard: View {
             Title("Argo keeps a list of what waits for you in Slack")
             Para(Text("Every mention and direct message to you stays on the list until you mark it addressed."))
         }
-        Text("Your company's MCP gateway")
+        Text("Your MCP gateway")
             .font(Theme.ui(12, .semibold))
             .padding(.top, 2)
-        Text("Your company gives you one address for its MCP tools. Paste it here.")
+        Text("Your gateway gives you one address for all its MCP tools. Paste it here.")
             .font(Theme.ui(11.5))
             .foregroundStyle(Theme.ink2)
             .fixedSize(horizontal: false, vertical: true)
@@ -162,7 +162,7 @@ struct AddressField: View {
                     .foregroundStyle(Theme.ink)
                     .autocorrectionDisabled()
                     .onSubmit { model.setupFlow?.submit() }
-                    .accessibilityLabel("Your company's MCP gateway address")
+                    .accessibilityLabel("Your MCP gateway address")
             }
         }
         .font(Theme.mono(11.5))

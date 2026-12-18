@@ -1,6 +1,6 @@
 # Argo
 
-Argo is a small macOS window that stays on top of your other windows. It lists every Slack message that mentions you and every direct message to you. Each message stays on the list until you mark it addressed. Argo reads Slack through your company's MCP gateway and never writes to Slack.
+Argo is a small macOS window that stays on top of your other windows. It lists every Slack message that mentions you and every direct message to you. Each message stays on the list until you mark it addressed. Argo reads Slack through your MCP gateway and never writes to Slack.
 
 ![The Argo window with four rows waiting: a group conversation, a mention in a channel, a mention in a thread and a direct message. All names are invented.](docs/images/argo-window.png)
 
