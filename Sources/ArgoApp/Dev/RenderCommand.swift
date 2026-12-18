@@ -60,6 +60,15 @@ enum RenderCommand {
         out(model(.empty), "empty-bar-hover", hover: true)
         out(model(.empty) { p, _ in p.expand() }, "empty")
 
+        // The last row and the window once it is marked addressed, open and folded: each pair
+        // must keep the same height, so Undo and marking it again never move the window.
+        for folded in [false, true] {
+            let suffix = folded ? "-folded" : ""
+            out(lastRow(addressed: false, folded: folded), "last-row\(suffix)")
+            out(lastRow(addressed: true, folded: folded), "last-addressed\(suffix)")
+        }
+        out(lastRow(addressed: true, folded: false, undone: true), "last-back")
+
         renderSetup(out)
 
         print("rendered \(count) PNGs to \(url.path)")
@@ -78,6 +87,22 @@ enum RenderCommand {
         presenter.apply(source.snapshot, sourceId: 0, now: Date())
         build(&presenter, source.snapshot)
         return AppModel(source: source, tips: tips, presenter: presenter)
+    }
+
+    /// One row left ("Maya Okafor"), that row just marked addressed with its hint, or brought
+    /// back by Undo ("Back in the list").
+    private static func lastRow(addressed: Bool, folded: Bool, undone: Bool = false) -> AppModel {
+        let source = FakeSource(scenario: .few, arrivalsEvery: 3600)
+        let rows = source.snapshot.rows
+        guard let last = rows.first(where: { RowLabels.name($0) == "Maya Okafor" }) else { return model(source) }
+        for row in rows where row.id != last.id { source.markAddressed(row.id) }
+        if addressed { source.markAddressed(last.id) }
+        let model = model(source) { p, _ in
+            if folded { p.fold() }
+            if addressed { p.addressed(last, now: Date()) }
+        }
+        if undone { model.undo() }
+        return model
     }
 
     /// Setup's states (`setup-*`) and the tips card, with an invented gateway.
