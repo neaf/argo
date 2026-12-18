@@ -112,6 +112,9 @@ scripts/render-check.sh   # draws every window state offscreen and checks each i
 
 ## Docs
 
+- [Requirements](docs/requirements.md): what Argo does, rule by rule
+- [Architecture](docs/architecture.md): the modules, how data flows and how the work is split across threads
+
 One page for each system Argo depends on:
 
 - [MCP gateway](docs/MCP%20gateway.md): portal tools, code mode, sign-in and transport
