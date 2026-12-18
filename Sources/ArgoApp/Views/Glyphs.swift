@@ -24,13 +24,6 @@ enum Glyph {
         p.move(to: pt(2.5, 6.3)); p.addLine(to: pt(4.8, 8.5)); p.addLine(to: pt(9.5, 3.5))
     }
 
-    static let open = VectorIcon(viewBox: CGSize(width: 12, height: 12)) { p in
-        p.move(to: pt(5, 2.5)); p.addLine(to: pt(2.5, 2.5)); p.addLine(to: pt(2.5, 9.5))
-        p.addLine(to: pt(9.5, 9.5)); p.addLine(to: pt(9.5, 7))
-        p.move(to: pt(7, 2.5)); p.addLine(to: pt(9.5, 2.5)); p.addLine(to: pt(9.5, 5))
-        p.move(to: pt(9.5, 2.5)); p.addLine(to: pt(5.5, 6.5))
-    }
-
     static let collapse = VectorIcon(viewBox: CGSize(width: 12, height: 12)) { p in
         p.move(to: pt(2.5, 6)); p.addLine(to: pt(9.5, 6))
     }

@@ -2,27 +2,27 @@ import AppKit
 import ArgoCore
 import SwiftUI
 
-/// The row's photo: one 34 pt face, or for a group DM two faces stacked on the diagonal, the
-/// latest sender in front, ringed in the row's background.
+/// The row's photo: one 36 pt face, as tall as the name and details lines together, or for a
+/// group DM two 24 pt faces stacked on the diagonal, the latest sender in front, ringed in
+/// `ring` (the message part's fill).
 struct RowAvatar: View {
     let row: DisplayRow
     let model: AppModel
-    let hovering: Bool
+    let ring: Color
 
     var body: some View {
         let last = row.last
         if row.isGroup {
             let back = backMember
             ZStack(alignment: .topLeading) {
-                Face(userId: back.id, name: back.name, size: 23, radius: 5, font: 9, model: model)
-                Face(userId: last.authorId, name: last.authorName, size: 23, radius: 5, font: 9, model: model)
-                    .background(RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                        .fill(hovering ? Theme.hover : Theme.panel).padding(-2))
-                    .offset(x: 11, y: 11)
+                Face(userId: back.id, name: back.name, size: 24, radius: 5, font: 9, model: model)
+                Face(userId: last.authorId, name: last.authorName, size: 24, radius: 5, font: 9, model: model)
+                    .background(RoundedRectangle(cornerRadius: 6.5, style: .continuous).fill(ring).padding(-2))
+                    .offset(x: 12, y: 12)
             }
-            .frame(width: 34, height: 34, alignment: .topLeading)
+            .frame(width: 36, height: 36, alignment: .topLeading)
         } else {
-            Face(userId: last.authorId, name: last.authorName, size: 34, radius: 6, font: 12.5, model: model)
+            Face(userId: last.authorId, name: last.authorName, size: 36, radius: 6, font: 12.5, model: model)
         }
     }
 

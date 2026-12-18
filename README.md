@@ -47,7 +47,7 @@ The window shows the setup card "Argo keeps a list of what waits for you in Slac
 4. The card says "Signed in as" your name, and counts what waits for you from the last 24 hours. "Launch at Login" is ticked; clear it if Argo must not start when you log in. Click "Next".
 5. Read the short tour, then click "Show my list". From now on, Argo checks Slack every minute.
 
-Each row has two buttons: "Open in Slack" and "Mark addressed". To use another gateway, right-click or Option-click the menu-bar item and choose "Change Connection…".
+Click a row to open it in Slack. The check at the row's right edge marks it addressed. To use another gateway, right-click or Option-click the menu-bar item and choose "Change Connection…".
 
 Argo only reads Slack. It never sends, reacts or marks anything as read.
 

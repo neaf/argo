@@ -2,8 +2,9 @@ import AppKit
 import ArgoCore
 import SwiftUI
 
-/// One row: a DM conversation or a mention. Grid: photo | text | actions.
-/// A click anywhere else on the row opens it in Slack.
+/// One row: a DM conversation or a mention. Two parts side by side: the message (photo | text),
+/// where a click opens it in Slack, and the Mark addressed cell at the right edge, behind a
+/// 1 pt line. Every line sits on the row's 4 pt grid (`Theme.rowInsets` and the line constants).
 struct ItemRow: View {
     let row: DisplayRow
     let model: AppModel
@@ -11,13 +12,15 @@ struct ItemRow: View {
     let preview: MessagePreview
     let arrival: ListPresenter.Arrival?
     let isLast: Bool
-    /// Publishes the action buttons' bounds for the tips card's leader lines.
+    /// Publishes the message part's and the cell's bounds for the tips card's leader lines.
     let anchorsActions: Bool
     let onOpen: () -> Void
     let onDone: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var hovering = false
+    @ViewState private var messageSize: CGSize = .zero
+    @GestureState private var pressing = false
     @ViewState private var washOn: Bool
     @ViewState private var tagOn: Bool
 
@@ -41,11 +44,54 @@ struct ItemRow: View {
     private var washShown: Bool { reduceMotion ? arrival != nil : washOn }
     private var tagShown: Bool { reduceMotion ? arrival != nil : tagOn }
 
+    /// The message part's fill: the header colour while pressed, the hover colour under the pointer.
+    private var messageFill: Color { pressing ? Theme.panel2 : hovering ? Theme.hover : Theme.panel }
+
     var body: some View {
         let name = RowLabels.name(row)
         let stale = !model.statusOK
-        HStack(alignment: .top, spacing: 11) {
-            RowAvatar(row: row, model: model, hovering: hovering)
+        message(name: name)
+            .padding(.trailing, Theme.cellWidth + 1)
+            .overlay(alignment: .trailing) {
+                HStack(spacing: 0) {
+                    Theme.rule.frame(width: 1)
+                    Button(action: onDone) {
+                        Glyph.check
+                            .stroke(style: StrokeStyle(lineWidth: 1.9, lineCap: .round, lineJoin: .round))
+                            .frame(width: 13, height: 13)
+                    }
+                    .buttonStyle(MarkCellStyle())
+                    .tipAnchor(anchorsActions ? "done-cell" : nil)
+                    .help("Mark addressed")
+                    .accessibilityLabel("Mark addressed: \(name)")
+                }
+            }
+            .opacity(stale ? 0.62 : 1)
+            // The arrival wash covers the whole row, the cell included.
+            .overlay {
+                Theme.ink.opacity(washShown ? 0.09 : 0).allowsHitTesting(false)
+            }
+            .overlay(alignment: .bottom) {
+                if !isLast { Rule() }
+            }
+            .onAppear(perform: settle)
+            .onDisappear { hovering = false }
+            .onChange(of: arrival?.generation) { _, generation in
+                if generation != nil { replay() }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(RowLabels.accessibility(row, now: model.now))
+            .accessibilityAction(.default, onOpen)
+            .accessibilityAction(named: "Open in Slack", onOpen)
+            .accessibilityAction(named: "Mark addressed", onDone)
+    }
+
+    /// The photo and the text. A click anywhere here (photo, names, chip, preview, empty space)
+    /// opens the row in Slack; a press released outside it opens nothing. Not a button, so Tab
+    /// passes it by.
+    private func message(name: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            RowAvatar(row: row, model: model, ring: messageFill)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     HStack(spacing: 7) {
@@ -63,9 +109,9 @@ struct ItemRow: View {
                         .fixedSize()
                         .help("Waiting")
                 }
-                .frame(height: 17)
+                .frame(height: Theme.nameLine)
                 HStack(alignment: .center, spacing: 6) {
-                    Chip(kind: row.kind)
+                    Chip(kind: row.kind, height: Theme.detailsLine)
                     whereText
                         .font(Theme.ui(11.5))
                         .foregroundStyle(Theme.ink2)
@@ -83,69 +129,37 @@ struct ItemRow: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .frame(height: 15)
-                .padding(.top, 3)
+                .frame(height: Theme.detailsLine)
+                .padding(.top, Theme.lineGap)
                 if !preview.isEmpty {
                     previewText
-                        .font(Theme.ui(12.5))
-                        .lineSpacing(2.2)
+                        .font(Theme.ui(Theme.previewFontSize))
+                        .lineSpacing(Theme.previewLeading)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, Theme.previewLeading / 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 7)
+                        .padding(.top, Theme.previewGap)
                 }
                 if let code = preview.snippet {
                     Snippet(code: code)
-                        .padding(.top, 7)
+                        .padding(.top, Theme.previewGap)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(spacing: Theme.actionGap) {
-                Button(action: onDone) {
-                    Glyph.check
-                        .stroke(style: StrokeStyle(lineWidth: 1.9, lineCap: .round, lineJoin: .round))
-                        .frame(width: 13, height: 13)
-                }
-                .buttonStyle(RowActionStyle(done: true))
-                .tipAnchor(anchorsActions ? "done-button" : nil)
-                .help("Mark addressed")
-                .accessibilityLabel("Mark addressed: \(name)")
-                Button(action: onOpen) {
-                    Glyph.open
-                        .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                        .frame(width: 11, height: 11)
-                }
-                .buttonStyle(RowActionStyle())
-                .tipAnchor(anchorsActions ? "open-button" : nil)
-                .help("Open in Slack")
-                .accessibilityLabel("Open in Slack")
-            }
         }
         .padding(Theme.rowInsets)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .opacity(stale ? 0.62 : 1)
-        .background {
-            ZStack {
-                Theme.hover.opacity(hovering ? 1 : 0)
-                Theme.ink.opacity(washShown ? 0.09 : 0)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if !isLast { Rule() }
-        }
+        .background(messageFill)
         .contentShape(Rectangle())
-        // A click anywhere but the two buttons opens the row; the buttons take their own clicks.
-        .onTapGesture(perform: onOpen)
-        .onHover(perform: hover)
-        .onAppear(perform: settle)
-        .onDisappear { hover(false) }
-        .onChange(of: arrival?.generation) { _, generation in
-            if generation != nil { replay() }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(RowLabels.accessibility(row, now: model.now))
-        .accessibilityAction(named: "Open in Slack", onOpen)
-        .accessibilityAction(named: "Mark addressed", onDone)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { messageSize = $0 }
+        .gesture(DragGesture(minimumDistance: 0)
+            .updating($pressing) { _, pressing, _ in pressing = true }
+            .onEnded { value in
+                if CGRect(origin: .zero, size: messageSize).contains(value.location) { onOpen() }
+            })
+        .onHover { hovering = $0 }
+        .tipAnchor(anchorsActions ? "open-row" : nil)
     }
 
     private var whereText: Text {
@@ -179,14 +193,6 @@ struct ItemRow: View {
         return Text(prefix).fontWeight(.semibold) + Text(body)
     }
 
-    /// Hover look plus the pointing hand. Push and pop stay paired, also when the row goes away
-    /// under the pointer (Mark addressed).
-    private func hover(_ inside: Bool) {
-        guard inside != hovering else { return }
-        hovering = inside
-        if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-    }
-
     /// Arrival: the wash holds 2.5 s, then fades by 5 s; the "New" tag fades out at 4-5 s. Under
     /// Reduce Motion the presenter's deadline drops both (`washShown`).
     private func settle() {
@@ -212,6 +218,7 @@ struct ItemRow: View {
 /// Type code chip: colour plus a two-letter code, so the key survives without colour vision.
 struct Chip: View {
     let kind: DisplayKind
+    var height: CGFloat = 15
 
     var body: some View {
         Text(RowLabels.code(kind))
@@ -219,7 +226,7 @@ struct Chip: View {
             .kerning(0.3)
             .foregroundStyle(Theme.chipInk)
             .padding(.horizontal, 3)
-            .frame(minWidth: 22, minHeight: 15)
+            .frame(minWidth: 22, minHeight: height)
             .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Theme.color(kind)))
             .fixedSize()
             .help(RowLabels.kindName(kind))
@@ -238,7 +245,8 @@ private struct NewTag: View {
     }
 }
 
-/// Code from the message, kept readable: monospaced, no wrapping, two lines.
+/// Code from the message, kept readable: monospaced, no wrapping, two 16 pt lines, inset 4 pt
+/// at the top and bottom and 8 pt at the sides, its line included.
 struct Snippet: View {
     let code: String
 
@@ -250,14 +258,41 @@ struct Snippet: View {
                     .font(Theme.mono(11))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
-                    .frame(height: 16.5, alignment: .leading)
+                    .frame(height: 16, alignment: .leading)
             }
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, 3)
         .padding(.horizontal, 7)
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .clipped()
         .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.panel2))
         .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.rule, lineWidth: 1))
+    }
+}
+
+/// The Mark addressed cell: the row's full height, 40 pt wide, its check centred on the name
+/// line's middle. Under the pointer it lights in the tile colour; pressed, it turns white with a
+/// green check.
+struct MarkCellStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        StyleBody(configuration: configuration)
+    }
+
+    private struct StyleBody: View {
+        let configuration: Configuration
+        @ViewState private var hovering = false
+
+        var body: some View {
+            let fill: Color = configuration.isPressed ? Theme.ink : hovering ? Theme.tile : .clear
+            configuration.label
+                .foregroundStyle(configuration.isPressed ? Theme.panel : Theme.ink)
+                .frame(height: Theme.nameLine)
+                .padding(.top, Theme.rowInsets.top)
+                .frame(width: Theme.cellWidth)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(fill)
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+        }
     }
 }

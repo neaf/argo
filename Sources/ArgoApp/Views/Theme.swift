@@ -40,10 +40,26 @@ enum Theme {
     static let headerTrailing: CGFloat = 12
     /// The Sightline mark, and the header's fold dash beside it.
     static let markSize: CGFloat = 18
-    static let rowInsets = EdgeInsets(top: 12, leading: 14, bottom: 13, trailing: 10)
-    /// A row's two action buttons: side and the gap between them.
-    static let actionSize: CGFloat = 26
-    static let actionGap: CGFloat = 4
+    /// A row's message part, on the row's 4 pt grid: the trailing inset ends the text 12 pt
+    /// before the Mark addressed cell's line.
+    static let rowInsets = EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 12)
+    /// The row's lines: name line, the gap below it, details line (the chip's height too).
+    static let nameLine: CGFloat = 16
+    static let lineGap: CGFloat = 4
+    static let detailsLine: CGFloat = 16
+    /// The gap above the preview and above the snippet.
+    static let previewGap: CGFloat = 8
+    static let previewFontSize: CGFloat = 12.5
+    /// The preview's line pitch, and the leading that gives it: SwiftUI spaces lines by the
+    /// font's own height, so the rest of the pitch goes between the lines and, split in two,
+    /// above and below the text.
+    static let previewLine: CGFloat = 18
+    static let previewLeading: CGFloat = {
+        let f = NSFont.systemFont(ofSize: previewFontSize)
+        return max(0, previewLine - (f.ascender - f.descender + f.leading))
+    }()
+    /// The Mark addressed cell at the row's right edge, behind its 1 pt line.
+    static let cellWidth: CGFloat = 40
     /// The padding around the tips card's content.
     static let cardPadding: CGFloat = 14
     /// A status strip cell; its text sits 1 pt low.
@@ -111,35 +127,6 @@ struct OutlineButtonStyle: ButtonStyle {
                 .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(lit ? Theme.tile : Theme.panel))
                 .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .strokeBorder(lit ? Theme.tile : Theme.ruleStrong, lineWidth: 1))
-                .contentShape(Rectangle())
-                .onHover { hovering = $0 }
-        }
-    }
-}
-
-/// A row's outlined action buttons. `done` inverts to white on hover.
-struct RowActionStyle: ButtonStyle {
-    var done = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        StyleBody(configuration: configuration, done: done)
-    }
-
-    private struct StyleBody: View {
-        let configuration: Configuration
-        let done: Bool
-        @ViewState private var hovering = false
-
-        var body: some View {
-            let lit = hovering || configuration.isPressed
-            let fill: Color = lit ? (done ? Theme.ink : Theme.tile) : .clear
-            let border: Color = lit ? (done ? Theme.ink : Theme.tile) : Theme.ruleStrong
-            let ink: Color = lit ? (done ? Theme.panel : Theme.ink) : (done ? Theme.ink : Theme.ink2)
-            configuration.label
-                .foregroundStyle(ink)
-                .frame(width: Theme.actionSize, height: Theme.actionSize)
-                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(fill))
-                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(border, lineWidth: 1))
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }
         }

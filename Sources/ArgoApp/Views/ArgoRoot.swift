@@ -211,13 +211,14 @@ private struct EmptyNote: View {
 private struct RowHeight: View {
     var body: some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: 17)
-            Color.clear.frame(height: 15).padding(.top, 3)
+            Color.clear.frame(height: Theme.nameLine)
+            Color.clear.frame(height: Theme.detailsLine).padding(.top, Theme.lineGap)
             Text(verbatim: "A\nA")
-                .font(Theme.ui(12.5))
-                .lineSpacing(2.2)
+                .font(Theme.ui(Theme.previewFontSize))
+                .lineSpacing(Theme.previewLeading)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 7)
+                .padding(.vertical, Theme.previewLeading / 2)
+                .padding(.top, Theme.previewGap)
         }
         .padding(.top, Theme.rowInsets.top)
         .padding(.bottom, Theme.rowInsets.bottom)

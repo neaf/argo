@@ -18,7 +18,7 @@ extension View {
 
 /// The tips card: five labels, each tied by a thin line to its control. The menu-bar tips point
 /// at Argo's icon in a drawn menu bar (the app can't know where its real icon sits); the others
-/// at the header's fold dash and one real row's buttons, from their published bounds.
+/// at the header's fold dash and one real row's two parts, from their published bounds.
 struct TipsCard: View {
     let model: AppModel
 
@@ -27,9 +27,10 @@ struct TipsCard: View {
     static let iconLane = MenuBarSketch.iconMidX
     /// The header's fold dash: centred in its mark-sized frame at the header's trailing edge.
     static let dashLane = Theme.width - Theme.headerTrailing - Theme.markSize / 2
-    /// The card's row: its Open in Slack button's centre, and 6 pt right of its buttons.
-    static let openLane = Theme.width - Theme.cardPadding - Theme.rowInsets.trailing - Theme.actionSize / 2
-    static let doneLane = Theme.width - Theme.cardPadding - Theme.rowInsets.trailing + 6
+    /// The card's row: the middle of its Mark addressed cell, and 40 pt left of it, in the
+    /// message part.
+    static let doneLane = Theme.width - Theme.cardPadding - Theme.cellWidth / 2
+    static let openLane = doneLane - 40
     static let labelLeft: CGFloat = Theme.cardPadding
 
     var body: some View {
@@ -60,7 +61,7 @@ struct TipsCard: View {
                 .padding(.top, 40)
                 .padding(.bottom, 2)
                 .accessibilityHidden(true)
-            Tip(id: "open", title: "Open in Slack", text: "Opens the message in Slack.", lane: Self.openLane)
+            Tip(id: "open", title: "Click a row", text: "Opens the message in Slack.", lane: Self.openLane)
             Tip(id: "done", title: "Mark addressed", text: "Removes the item from the list. ⌘Z brings it back.",
                 lane: Self.doneLane)
             Actions(note: "Show Tips in the menu opens this again.") {
@@ -207,18 +208,19 @@ struct TipLines: View {
             let lx = dash.midX.rounded() + 0.5
             out.append(Route(points: [CGPoint(x: lx, y: dash.maxY - 2), CGPoint(x: lx, y: e.y), e]))
         }
-        if let open = r("open-button") {
-            if let e = end("open") {
-                let lx = open.midX.rounded() + 0.5
-                out.append(Route(points: [CGPoint(x: lx, y: open.maxY), CGPoint(x: lx, y: e.y), e]))
-            }
+        // The row's two parts: each line starts in its part's bottom padding, the message part's
+        // on its lane (`TipsCard.openLane`), the cell's under its check.
+        if let open = r("open-row"), let e = end("open") {
+            // The message part ends at the cell's 1 pt line.
+            let cellMid = open.maxX + 1 + Theme.cellWidth / 2
+            let lx = (cellMid - (TipsCard.doneLane - TipsCard.openLane)).rounded() + 0.5
+            let y = open.maxY - Theme.rowInsets.bottom / 2
+            out.append(Route(points: [CGPoint(x: lx, y: y), CGPoint(x: lx, y: e.y), e]))
         }
-        if let done = r("done-button") {
-            if let e = end("done") {
-                let lane = (done.maxX + 6).rounded() + 0.5
-                let y = done.midY.rounded() + 0.5
-                out.append(Route(points: [CGPoint(x: done.maxX, y: y), CGPoint(x: lane, y: y), CGPoint(x: lane, y: e.y), e]))
-            }
+        if let done = r("done-cell"), let e = end("done") {
+            let lx = done.midX.rounded() + 0.5
+            let y = done.maxY - Theme.rowInsets.bottom / 2
+            out.append(Route(points: [CGPoint(x: lx, y: y), CGPoint(x: lx, y: e.y), e]))
         }
         return out
     }
