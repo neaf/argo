@@ -44,6 +44,15 @@ The panel's height glides when rows come and go. AppKit sets the frame on each d
 - Cause: the empty note was 99 pt tall from its own padding (22 and 24 pt) and text, the two-line row it replaces 99.5 pt (the row insets 12 and 13 pt and its lines); the panel rounds 166.5 up to 167 pt and 166 stays 166. The note and the list were also two branches of the window's `VStack`, so during their 0.22 s fade both took their place and the content height was the sum of both: `unverified` on screen (check: a built `--fake few` run, mark every row, then Undo and mark again, and watch the bottom edge). A list fading out on its last removal also measured 0, so the list Undo brought back started at no height.
 - Workaround: the note is at least the height of a two-line row (`RowHeight`, built from the row's constants and fonts); the note and the list share one `ZStack` and cross-fade in place; the list's kept height ignores 0. The render pair `last-row`, `last-addressed`, `last-back` (and the folded pair) in `Tests/render-sizes.txt` keeps their heights equal.
 - Code: `Sources/ArgoApp/Views/ArgoRoot.swift` `ArgoWindow.list`, `EmptyNote`, `RowHeight`; `Sources/ArgoApp/Views/ItemList.swift` `ItemList.body`; `Sources/ArgoApp/Dev/RenderCommand.swift` `lastRow`.
+- Undo changes the hint and brings the row back in one update (`AppModel.undo`): the hint changed alone left the empty list quiet, and the window folded into the empty bar for one layout pass (the fit went 40 pt, then back to the window's height).
+
+### First arrival after the list emptied
+
+- Symptom: the first new rows after the list emptied make the window glide to an old height and back, its status strip far below the rows for a moment.
+- Cause: the list starts at its last measured content height (`ItemList.init`), and since the list's kept height ignores the 0 it measures when it empties, that height was the old list's: a list of five rows emptied by a check, then one new row, fitted the window to 517 pt, then 167 pt a frame later, within the arrival's glide.
+- Workaround: the kept height remembers the rows it was measured for (`KeptListHeight`). Once the list has emptied, only those rows (Undo of the last row) start at it; other rows start at no height, and the scroll view's ideal height is then its rows' height, measured in the same pass: one fit, at the new height.
+- Source: an offscreen probe that hosted `ArgoRoot` in an `NSHostingView` with no window and logged every fit (removed after use): before, 517 then 167 (one row) or 517 then 367 (three rows), from the open note and from the empty bar; after, one fit. Tests `KeptListHeightTests`. That the window now opens in one calm step on screen is `unverified` (check: with several rows listed, answer them all in Slack so one check empties the list, wait for the empty bar, then watch the next arrival; a `--fake` run empties the list only one row at a time).
+- Code: `Sources/ArgoCore/Presentation/KeptListHeight.swift`; `Sources/ArgoApp/Views/ItemList.swift` `ItemList.init`, `ItemList.body`.
 
 ## Dragging the panel
 

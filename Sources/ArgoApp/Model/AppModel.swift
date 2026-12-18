@@ -45,7 +45,7 @@ final class AppModel {
     /// The setup and tips cards scroll past this height, so they stay on screen.
     var maxCardHeight: CGFloat = .infinity
     /// The list's last measured content height, kept while the window is folded (not observed).
-    @ObservationIgnored var listContentHeight: CGFloat = 0
+    @ObservationIgnored var listContentHeight = KeptListHeight()
     /// Moves the panel when the header is dragged (set by AppDelegate; nil offscreen).
     @ObservationIgnored var panelDrag: PanelDrag?
 
@@ -144,8 +144,14 @@ final class AppModel {
     /// From the hint's Undo or ⌘Z: only while the hint offers it, and only on the list it
     /// was addressed in.
     func undo() {
-        guard presenter.undo(sourceId: sourceId, now: Date()) != nil else { return }
-        withAnimation(motion(.rowChange)) { source?.undoLastAddressed() }
+        var p = presenter
+        guard p.undo(sourceId: sourceId, now: Date()) != nil else { return }
+        // The hint and the row change in one update: undone alone, the hint would leave the
+        // empty list quiet, and the window would fold into the empty bar for a frame.
+        withAnimation(motion(.rowChange)) {
+            presenter = p
+            source?.undoLastAddressed()
+        }
         reschedule()
     }
 
