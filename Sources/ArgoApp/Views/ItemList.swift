@@ -28,7 +28,7 @@ struct ItemList: View {
     /// at its real size instead of at full content height first.
     init(model: AppModel) {
         self.model = model
-        _contentHeight = ViewState(initialValue: model.listContentHeight)
+        _contentHeight = ViewState(initialValue: model.listContentHeight.start(for: model.rows.map(\.id)))
     }
 
     private var viewport: CGFloat { min(contentHeight, model.maxListHeight) }
@@ -50,9 +50,9 @@ struct ItemList: View {
                         // No animation of its own: the panel's height glides, and the list's
                         // height follows the panel frame by frame (`PanelFill`).
                         withAnimation(nil) { contentHeight = value }
-                        // A list fading out on its last removal measures 0; the list that Undo
-                        // brings back starts at the height it had, laid out once.
-                        if value > 0 { model.listContentHeight = value }
+                        // The list that Undo brings back starts at the height it had; a list of
+                        // new rows after it emptied is measured from its rows (`KeptListHeight`).
+                        model.listContentHeight.measured(value, rows: model.rows.map(\.id))
                     }
                 }
                 // A taller viewport can bring rows into view without moving any row.
