@@ -38,6 +38,13 @@ The panel's height glides when rows come and go. AppKit sets the frame on each d
 - Workaround: `.scrollIndicators(.never)` unless the content is taller than the list's maximum height plus 1 pt.
 - Code: `Sources/ArgoApp/Views/ItemList.swift` `ItemList.scroller`.
 
+### Last row and the empty note
+
+- Symptom: marking the last row addressed, then Undo, moves the window's bottom by 1 pt (2 px), and Undo blinks.
+- Cause: the empty note was 99 pt tall from its own padding (22 and 24 pt) and text, the two-line row it replaces 99.5 pt (the row insets 12 and 13 pt and its lines); the panel rounds 166.5 up to 167 pt and 166 stays 166. The note and the list were also two branches of the window's `VStack`, so during their 0.22 s fade both took their place and the content height was the sum of both: `unverified` on screen (check: a built `--fake few` run, mark every row, then Undo and mark again, and watch the bottom edge). A list fading out on its last removal also measured 0, so the list Undo brought back started at no height.
+- Workaround: the note is at least the height of a two-line row (`RowHeight`, built from the row's constants and fonts); the note and the list share one `ZStack` and cross-fade in place; the list's kept height ignores 0. The render pair `last-row`, `last-addressed`, `last-back` (and the folded pair) in `Tests/render-sizes.txt` keeps their heights equal.
+- Code: `Sources/ArgoApp/Views/ArgoRoot.swift` `ArgoWindow.list`, `EmptyNote`, `RowHeight`; `Sources/ArgoApp/Views/ItemList.swift` `ItemList.body`; `Sources/ArgoApp/Dev/RenderCommand.swift` `lastRow`.
+
 ## Dragging the panel
 
 - Symptom: dragging the panel by its header jitters or runs away.

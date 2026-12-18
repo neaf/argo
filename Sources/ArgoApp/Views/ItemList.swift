@@ -50,7 +50,9 @@ struct ItemList: View {
                         // No animation of its own: the panel's height glides, and the list's
                         // height follows the panel frame by frame (`PanelFill`).
                         withAnimation(nil) { contentHeight = value }
-                        model.listContentHeight = value
+                        // A list fading out on its last removal measures 0; the list that Undo
+                        // brings back starts at the height it had, laid out once.
+                        if value > 0 { model.listContentHeight = value }
                     }
                 }
                 // A taller viewport can bring rows into view without moving any row.

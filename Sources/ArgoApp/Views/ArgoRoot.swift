@@ -81,12 +81,19 @@ struct ArgoWindow: View {
         if model.showsBanner {
             Banner(model: model)
         }
-        if model.rows.isEmpty {
-            EmptyNote(signedOut: model.canSignIn && !model.statusOK, lastCheck: model.lastCheck)
-        } else {
-            ItemList(model: model)
-                .layoutPriority(1)
+        // The note and the list share one place: marking the last row addressed, or Undo, cross-
+        // fades them at the same height, instead of stacking both for the fade (which would grow
+        // the window and shrink it again).
+        ZStack(alignment: .top) {
+            if model.rows.isEmpty {
+                EmptyNote(signedOut: model.canSignIn && !model.statusOK, lastCheck: model.lastCheck)
+                    .transition(.opacity)
+            } else {
+                ItemList(model: model)
+                    .transition(.opacity)
+            }
         }
+        .layoutPriority(1)
         // Mid-glide, a panel taller than the content's layout leaves its extra height here, so
         // the status strip stays on the panel's bottom edge.
         Spacer(minLength: 0)
@@ -167,6 +174,15 @@ private struct EmptyNote: View {
     let lastCheck: Date?
 
     var body: some View {
+        // At least as tall as the row it replaces, so marking the last row addressed (and Undo)
+        // leaves the window's height and the status strip where they are.
+        ZStack {
+            RowHeight().hidden()
+            note
+        }
+    }
+
+    private var note: some View {
         VStack(spacing: 2) {
             Text(signedOut ? "Not watching yet" : "Nothing to address")
                 .font(Theme.ui(13, .bold))
@@ -187,5 +203,23 @@ private struct EmptyNote: View {
         }
         .padding(EdgeInsets(top: 22, leading: 16, bottom: 24, trailing: 16))
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// The height of a list row with a two-line preview, from the row's own constants and fonts
+/// (`ItemRow`): the name line, the where line and two preview lines inside the row insets.
+private struct RowHeight: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 17)
+            Color.clear.frame(height: 15).padding(.top, 3)
+            Text(verbatim: "A\nA")
+                .font(Theme.ui(12.5))
+                .lineSpacing(2.2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 7)
+        }
+        .padding(.top, Theme.rowInsets.top)
+        .padding(.bottom, Theme.rowInsets.bottom)
     }
 }
